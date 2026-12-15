@@ -86,16 +86,6 @@ export const collectSitzungAudioUrls = (sitzung) => {
   return [...urls];
 };
 
-export const getOfflineStatus = async (sitzungId, urls) => {
-  if (!isSupported() || !sitzungId) return { cached: 0, total: urls.length };
-  try {
-    const cachedUrls = await getCachedUrlsForSitzung(sitzungId);
-    return { cached: urls.filter((url) => cachedUrls.has(url)).length, total: urls.length };
-  } catch {
-    return { cached: 0, total: urls.length };
-  }
-};
-
 // Lädt fehlende Dateien herunter und entfernt Dateien, die nicht mehr zur Sitzung gehören.
 export const syncSitzungAudio = async (sitzungId, urls, onProgress) => {
   if (!isSupported()) throw new Error('Dieser Browser unterstützt keinen Offline-Speicher.');
@@ -142,37 +132,4 @@ export const syncSitzungAudio = async (sitzungId, urls, onProgress) => {
 
   if (obsolete.length > 0 || cached > 0) notify();
   return { cached, total: urls.length, failed };
-};
-
-export const clearSitzungAudio = async (sitzungId) => {
-  if (!isSupported()) return;
-  const cachedUrls = await getCachedUrlsForSitzung(sitzungId);
-  for (const url of cachedUrls) {
-    await runRequest('readwrite', (store) => store.delete(url));
-    if (objectUrls.has(url)) {
-      URL.revokeObjectURL(objectUrls.get(url));
-      objectUrls.delete(url);
-    }
-  }
-  notify();
-};
-
-const AUTO_SYNC_KEY = 'picard-offline-audio-sitzungen';
-
-export const isAutoSyncEnabled = (sitzungId) => {
-  try {
-    return JSON.parse(localStorage.getItem(AUTO_SYNC_KEY) || '[]').includes(sitzungId);
-  } catch {
-    return false;
-  }
-};
-
-export const setAutoSyncEnabled = (sitzungId, enabled) => {
-  try {
-    const current = new Set(JSON.parse(localStorage.getItem(AUTO_SYNC_KEY) || '[]'));
-    if (enabled) current.add(sitzungId); else current.delete(sitzungId);
-    localStorage.setItem(AUTO_SYNC_KEY, JSON.stringify([...current]));
-  } catch {
-    // localStorage nicht verfügbar: Auto-Sync bleibt aus
-  }
 };
