@@ -40,6 +40,13 @@ const getProgrammpunktIdMap = (sitzung) => {
   return new Map((sitzung?.programmpunkte || []).map((punkt) => [punkt.id, punkt]));
 };
 
+// Multer liefert Dateinamen als latin1-dekodierte Bytes; Browser senden UTF-8.
+// Ohne Umwandlung wird aus "Büttenrede.wav" z.B. "BÃ¼ttenrede.wav".
+const decodeUploadFileName = (name = '') => {
+  const decoded = Buffer.from(name, 'latin1').toString('utf8');
+  return decoded.includes('\uFFFD') ? name : decoded;
+};
+
 const audioUploadStorage = multer.diskStorage({
   destination: (req, file, cb) => {
     const sitzungId = req.params.id;
@@ -460,7 +467,7 @@ app.post('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', audioUpload.s
     success: true,
     audioStoragePath,
     audioUrl: `/media/${audioStoragePath}`,
-    audioName: req.file.originalname,
+    audioName: decodeUploadFileName(req.file.originalname),
     audioMimeType: req.file.mimetype,
     audioSize: req.file.size
   });

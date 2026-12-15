@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
+import { getOfflineAudioUrl, subscribeOfflineAudio } from '../utils/offlineAudio';
 import { Rnd } from 'react-rnd';
 
-const Board = styled.div`
+const BoardScroll = styled.div`
   position: relative;
-  width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   border: 2px solid #333;
   border-radius: 8px;
   background: repeating-linear-gradient(
@@ -16,7 +18,20 @@ const Board = styled.div`
       #151515 20px,
       #151515 40px
     );
+  background-attachment: local;
 `;
+
+// Die Zeichenfläche wächst mit den Zetteln mit, damit sie auf kleineren
+// Bildschirmen per Scrollen erreichbar bleiben.
+const Board = styled.div`
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+`;
+
+const BOARD_GROW_MARGIN = 240;
+const NOTE_MIN_SIZE = { text: { width: 140, height: 100 }, audio: { width: 240, height: 220 } };
+const getNoteMinSize = (note) => NOTE_MIN_SIZE[note.type === 'audio' ? 'audio' : 'text'];
 
 const Toolbar = styled.div`
   display: flex;
@@ -198,6 +213,31 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   const saveTimer = useRef(null);
   const audioUploadRef = useRef(null);
   const audioElementRefs = useRef({});
+  const [offlineSources, setOfflineSources] = useState({});
+  const [offlineVersion, setOfflineVersion] = useState(0);
+
+  useEffect(() => subscribeOfflineAudio(() => setOfflineVersion(v => v + 1)), []);
+
+  // Gecachte Audio-Dateien lokal abspielen, damit die Musik ohne Netz weiterläuft.
+  // Ein angespielter Titel wird erst nach dem Ende umgeschaltet, um die Wiedergabe nicht zu unterbrechen.
+  useEffect(() => {
+    let cancelled = false;
+    const audioNotes = notes.filter(note => note.type === 'audio' && note.audioUrl);
+    Promise.all(audioNotes.map(async note => [note.id, await getOfflineAudioUrl(note.audioUrl)]))
+      .then(entries => {
+        if (cancelled) return;
+        setOfflineSources(prev => {
+          const next = {};
+          entries.forEach(([noteId, offlineUrl]) => {
+            const element = audioElementRefs.current[noteId];
+            const inUse = element && !element.ended && (!element.paused || element.currentTime > 0);
+            next[noteId] = inUse && prev[noteId] !== offlineUrl ? prev[noteId] : offlineUrl;
+          });
+          return next;
+        });
+      });
+    return () => { cancelled = true; };
+  }, [notes, offlineVersion]);
 
   useEffect(() => {
     setNotes(Array.isArray(programmpunkt?.pinboardNotes) ? programmpunkt.pinboardNotes : []);
@@ -291,7 +331,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       x: 20 + (notes.length * 12) % 200,
       y: 20 + (notes.length * 18) % 200,
       width: 280,
-      height: 190,
+      height: NOTE_MIN_SIZE.audio.height,
       color: activeColor,
       audioStoragePath: audioPayload.audioStoragePath,
       audioUrl: audioPayload.audioUrl,
@@ -399,6 +439,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   };
 
   const handleAudioEnded = (noteId) => {
+    setOfflineVersion(v => v + 1);
     setAudioUi(prev => ({
       ...prev,
       [noteId]: {
@@ -482,10 +523,16 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
     }, 600);
   };
 
-  const boardBounds = useMemo(() => ({ width: '100%', height: '100%' }), []);
+  const boardSize = useMemo(() => notes.reduce((size, note) => {
+    const min = getNoteMinSize(note);
+    return {
+      width: Math.max(size.width, (note.x || 0) + Math.max(note.width || 200, min.width) + BOARD_GROW_MARGIN),
+      height: Math.max(size.height, (note.y || 0) + Math.max(note.height || 140, min.height) + BOARD_GROW_MARGIN)
+    };
+  }, { width: 0, height: 0 }), [notes]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <Toolbar>
         <Button onClick={addNote}>+ Notiz</Button>
         <Button onClick={() => audioUploadRef.current?.click()}>+ Audio</Button>
@@ -511,11 +558,19 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
           {saveState === 'error' && 'Fehler'}
         </div>
       </Toolbar>
-      <Board>
+      <BoardScroll>
+      <Board style={{ width: boardSize.width, height: boardSize.height }}>
         {notes.map(note => (
           <Rnd
             key={note.id}
-            default={{ x: note.x || 0, y: note.y || 0, width: note.width || 200, height: note.height || 140 }}
+            default={{
+              x: note.x || 0,
+              y: note.y || 0,
+              width: Math.max(note.width || 200, getNoteMinSize(note).width),
+              height: Math.max(note.height || 140, getNoteMinSize(note).height)
+            }}
+            minWidth={getNoteMinSize(note).width}
+            minHeight={getNoteMinSize(note).height}
             bounds="parent"
             enableUserSelectHack
             dragHandleClassName="pinboard-note-header"
@@ -559,7 +614,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
                         audioElementRefs.current[note.id] = element;
                       }
                     }}
-                    src={note.audioUrl || note.audioSrc}
+                    src={offlineSources[note.id] || note.audioUrl || note.audioSrc}
                     preload="metadata"
                     onLoadedMetadata={() => handleAudioLoadedMetadata(note.id)}
                     onTimeUpdate={() => handleAudioTimeUpdate(note.id)}
@@ -609,6 +664,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
           </Rnd>
         ))}
       </Board>
+      </BoardScroll>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
 import Pinboard from './Pinboard';
+import { collectSitzungAudioUrls, syncSitzungAudio } from '../utils/offlineAudio';
 import {
   getZettelIcon,
   getZettelTypeLabel,
@@ -123,7 +124,8 @@ const PinboardPanel = styled(Panel)`
 
   @media (max-width: 900px) {
     grid-column: 1;
-    min-height: 52vh;
+    height: 70vh;
+    min-height: 360px;
   }
 `;
 
@@ -359,6 +361,37 @@ function TechnikView() {
   // Entfernt: Save-Status/Timeout für Audio-/Licht-Autosaves
   // Stabilisierte Sitzungs-ID für Autosaves, um transienten Null-Zustand zu vermeiden
   const [stableSitzungId, setStableSitzungId] = useState(null);
+  const offlineSyncRef = useRef({ running: false, pending: false });
+  const latestSitzungRef = useRef(null);
+  latestSitzungRef.current = sitzung;
+
+  // Musik der Sitzung immer automatisch lokal speichern, damit sie bei
+  // Netzausfall weiterläuft. Läuft still im Hintergrund, ohne Anzeige.
+  useEffect(() => {
+    if (!sitzung) return undefined;
+    const state = offlineSyncRef.current;
+    const sync = async () => {
+      if (state.running) {
+        state.pending = true;
+        return;
+      }
+      state.running = true;
+      try {
+        do {
+          state.pending = false;
+          const current = latestSitzungRef.current;
+          if (current) await syncSitzungAudio(current.id, collectSitzungAudioUrls(current));
+        } while (state.pending);
+      } catch (error) {
+        console.warn('Offline-Musik konnte nicht gespeichert werden:', error);
+      } finally {
+        state.running = false;
+      }
+    };
+    if (navigator.onLine !== false) sync();
+    window.addEventListener('online', sync);
+    return () => window.removeEventListener('online', sync);
+  }, [sitzung]);
 
   useEffect(() => {
     if (aktiveSitzung) {
