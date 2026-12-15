@@ -452,15 +452,13 @@ function TechnikView() {
       const response = await axios.get(`/api/sitzung/${aktiveSitzung}`);
       setSitzung(response.data);
       
-      // Update selectedProgrammpunkt with fresh data if it exists
-      if (selectedProgrammpunkt) {
-        const updatedProgrammpunkt = response.data.programmpunkte.find(
-          p => p.id === selectedProgrammpunkt.id
-        );
-        if (updatedProgrammpunkt) {
-          setSelectedProgrammpunkt(updatedProgrammpunkt);
-        }
-      }
+      // Ausgewählten Programmpunkt mit frischen Daten aktualisieren (z.B. neue
+      // Zettel über einen Mitwirkenden-Link). Funktional, weil diese Funktion
+      // auch aus Socket-Handlern mit altem Zustand aufgerufen wird.
+      setSelectedProgrammpunkt(prev => {
+        if (!prev) return prev;
+        return response.data.programmpunkte.find(p => p.id === prev.id) || prev;
+      });
     } catch (error) {
       console.error('Fehler beim Laden der Sitzung:', error);
     }
