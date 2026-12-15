@@ -18,7 +18,7 @@ const Container = styled.div`
 
 const Grid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 20px;
   margin-bottom: 40px;
 `;
@@ -206,12 +206,11 @@ const Button = styled.button`
 `;
 
 const CardActions = styled.div`
-  position: absolute;
-  top: 8px;
-  right: 8px;
   display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-  z-index: 10;
+  margin: -8px -8px 12px 0;
 `;
 
 const DeleteButton = styled.button`
@@ -564,10 +563,12 @@ function SitzungsAuswahl() {
         display: 'flex', 
         justifyContent: 'space-between', 
         alignItems: 'center', 
+        flexWrap: 'wrap',
+        gap: '12px',
         marginBottom: '20px' 
       }}>
         <h2 style={{ color: '#fff', margin: 0 }}>Verfügbare Sitzungen</h2>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
           {aktiveSitzung && (
             <Button 
               className="secondary" 

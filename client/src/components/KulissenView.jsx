@@ -39,7 +39,7 @@ const MainArea = styled.div`
   padding-right: 4px;
 
   @media (max-width: 900px) {
-    max-height: 52vh;
+    max-height: 70vh;
   }
 `;
 
@@ -205,19 +205,38 @@ const ProgramContent = styled.div`
   justify-content: space-between;
   align-items: flex-start;
   gap: 15px;
+
+  @media (max-width: 700px) {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
 `;
 
 const ProgramLeft = styled.div`
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-right: 15px;
+
+  @media (max-width: 700px) {
+    flex: 1 1 160px;
+    margin-right: 0;
+  }
 `;
 
 const ProgramCenter = styled.div`
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 15px;
+
+  @media (max-width: 700px) {
+    flex-basis: 100%;
+    order: 3;
+    margin: 0;
+  }
 `;
 
 const ProgramRight = styled.div`
@@ -228,6 +247,11 @@ const ProgramRight = styled.div`
   font-size: 0.85rem;
   flex-shrink: 0;
   color: ${props => props.isActive ? '#181818' : '#ddd'};
+
+  @media (max-width: 700px) {
+    width: auto;
+    flex: 1 1 160px;
+  }
 `;
 
 const ProgramName = styled.div`
@@ -265,6 +289,12 @@ const BuehneBox = styled.div`
   color: #181818;
   width: 100%;
   min-width: 200px;
+
+  @media (max-width: 700px) {
+    min-width: 0;
+    min-height: 56px;
+    font-size: 16px;
+  }
 `;
 
 const KulissenTitle = styled.div`

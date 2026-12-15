@@ -29,7 +29,8 @@ const NavContent = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  max-width: 1400px;
+  gap: 16px;
+  max-width: 1800px;
   margin: 0 auto;
   height: 60px;
 
@@ -44,9 +45,12 @@ const NavContent = styled.div`
 
 const NavLinks = styled.div`
   display: flex;
-  gap: 20px;
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
 
-  @media (max-width: 768px) {
+  @media (max-width: 1180px) {
     display: none;
   }
 `;
@@ -92,7 +96,7 @@ const MobileNavLinks = styled.div`
     max-height: calc(100vh - 45px);
   }
 
-  @media (min-width: 769px) {
+  @media (min-width: 1181px) {
     display: none;
   }
 `;
@@ -165,11 +169,12 @@ const HamburgerButton = styled.button`
     background: rgba(255, 255, 255, 0.1);
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 1180px) {
     display: flex;
+    order: 2; /* Rechts neben Uhr und Sitzungsstatus */
   }
 
-  @media (min-width: 769px) {
+  @media (min-width: 1181px) {
     display: none; /* Verstecke Hamburger-Button auf Desktop */
   }
 `;
@@ -177,8 +182,9 @@ const HamburgerButton = styled.button`
 const NavLink = styled(Link)`
   color: ${props => props.active ? (props.theme?.colors?.navActive || props.theme?.colors?.primary || '#ff6b35') : (props.theme?.colors?.navText || '#fff')};
   text-decoration: none;
-  padding: 8px 16px;
+  padding: 8px 10px;
   border-radius: 4px;
+  white-space: nowrap;
   font-weight: ${props => props.active ? 'bold' : 'normal'};
   transition: all 0.2s ease;
   background: ${props => props.active ? `${props.theme?.colors?.navActive || props.theme?.colors?.primary || '#ff6b35'}20` : 'transparent'};
@@ -194,6 +200,11 @@ const StatusIndicator = styled.div`
   align-items: center;
   gap: 15px;
   font-size: 0.9rem;
+  flex-shrink: 0;
+
+  @media (max-width: 1180px) {
+    margin-left: auto;
+  }
 
   @media (max-width: 768px) {
     display: none; /* Verstecke Timer und Sitzungsstatus auf mobilen Geräten */
@@ -232,6 +243,14 @@ const SessionInfo = styled.div`
   align-items: center;
   gap: 10px;
   color: #ccc;
+  white-space: nowrap;
+
+  /* Bei wenig Platz nur den Status-Punkt zeigen */
+  @media (max-width: 1440px) and (min-width: 1181px) {
+    span {
+      display: none;
+    }
+  }
 
   @media (max-width: 768px) {
     gap: 5px;
@@ -380,7 +399,7 @@ function Navigation() {
             <CurrentTime>{formatCurrentTime(currentTime)}</CurrentTime>
             {!isProgramView && (
               <>
-                <SessionInfo>
+                <SessionInfo title={aktiveSitzung ? 'Sitzung aktiv' : 'Keine aktive Sitzung'}>
                   <StatusDot active={!!aktiveSitzung} />
                   <span>
                     {aktiveSitzung ? 'Sitzung aktiv' : 'Keine aktive Sitzung'}

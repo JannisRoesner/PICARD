@@ -119,6 +119,11 @@ const LogoContainer = styled.div`
   font-family: ${props => props.theme.fonts.primary};
   min-width: 320px; // sorgt für mehr Platz für den Slogan
   position: relative;
+  flex-shrink: 0;
+
+  @media (max-width: 1500px) {
+    min-width: auto;
+  }
 
   @media (max-width: 480px) {
     min-width: auto;
@@ -173,8 +178,9 @@ const LogoSubtext = styled.div`
   font-weight: normal;
   margin-top: -2px;
 
-  @media (max-width: 480px) {
-    display: none; /* Verstecke Slogan auf mobilen Geräten */
+  /* Slogan nur anzeigen, wenn die Navigation genug Platz hat */
+  @media (max-width: 1500px) {
+    display: none;
   }
 `;
 

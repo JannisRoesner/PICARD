@@ -1,223 +1,493 @@
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useContext, useMemo } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SitzungContext } from '../context/SitzungContext';
 
+const primary = props => props.theme?.colors?.primary || '#fbbf24';
+
 const PageContainer = styled.div`
   display: grid;
-  grid-template-columns: 350px 1fr;
-  gap: 24px;
-  max-width: 1200px;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 20px;
+  max-width: 1300px;
+  height: calc(100vh - 60px);
   margin: 0 auto;
-  padding: 32px 12px;
-`;
+  padding: 20px 12px;
+  box-sizing: border-box;
 
-const ProgrammlistePanel = styled.div`
-  background: #1a1a1a;
-  border: 2px solid #333;
-  border-radius: 10px;
-  padding: 18px 10px 18px 18px;
-  min-height: 600px;
-  display: flex;
-  flex-direction: column;
-`;
-
-const ProgrammlisteTitle = styled.h3`
-  color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  margin-bottom: 16px;
-  font-size: 1.2rem;
-  border-bottom: 1px solid #333;
-  padding-bottom: 8px;
-`;
-
-const Programmliste = styled.div`
-  flex: 1;
-  overflow-y: auto;
-`;
-
-const ProgrammpunktItem = styled.div`
-  padding: 10px 8px;
-  margin-bottom: 8px;
-  background: ${props => props.active ? (props.theme?.colors?.primary || '#fbbf24') : '#232323'};
-  color: ${props => props.active ? '#181818' : '#fff'};
-  border-radius: 6px;
-  cursor: ${props => props.isDragging ? 'grabbing' : 'grab'};
-  font-weight: ${props => props.active ? 'bold' : 'normal'};
-  border: 1.5px solid ${props => {
-    if (props.isDragging) return props.theme?.colors?.primary || '#fbbf24';
-    if (props.active) return props.theme?.colors?.primary || '#fbbf24';
-    return 'transparent';
-  }};
-  transition: all 0.2s;
-  transform: ${props => props.isDragging ? 'rotate(2deg) scale(1.02)' : 'none'};
-  box-shadow: ${props => props.isDragging ? '0 8px 25px rgba(0,0,0,0.3)' : 'none'};
-  user-select: none;
-  
-  &:hover {
-    border: 1.5px solid ${props => props.theme?.colors?.primary || '#fbbf24'};
-    background: ${props => props.active ? (props.theme?.colors?.primary || '#fbbf24') : '#2d2d2d'};
-    color: #181818;
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    padding: 12px 8px;
+    gap: 12px;
   }
 `;
 
-const DragHandle = styled.div`
-  display: inline-block;
-  margin-right: 8px;
-  color: #666;
+const Panel = styled.div`
+  background: #1a1a1a;
+  border: 2px solid #333;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+`;
+
+const ListPanel = styled(Panel)`
+  padding: 16px 10px 12px 16px;
+
+  @media (max-width: 900px) {
+    max-height: 45vh;
+  }
+`;
+
+const ListHeader = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #333;
+  padding: 0 6px 10px 0;
+  margin-bottom: 10px;
+`;
+
+const ListTitle = styled.h3`
+  color: ${primary};
+  margin: 0;
   font-size: 1.2rem;
-  cursor: grab;
-  
-  &:active {
-    cursor: grabbing;
+`;
+
+const ListSummary = styled.div`
+  color: #aaa;
+  font-size: 0.85rem;
+  margin-top: 4px;
+`;
+
+const NewButton = styled.button`
+  background: ${props => (props.$active ? primary(props) : '#333')};
+  color: ${props => (props.$active ? '#181818' : '#fff')};
+  border: 1px solid ${props => (props.$active ? primary(props) : '#555')};
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-weight: bold;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: ${primary};
   }
 `;
 
 const ReorderInfo = styled.div`
   color: #888;
   font-size: 0.8rem;
-  margin-bottom: 10px;
+  margin: 0 6px 8px 0;
   font-style: italic;
 `;
 
-const Container = styled.div`
-  max-width: 600px;
-  margin: 0 auto;
-  padding: 24px;
-  background: #181818;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px #0008;
+const Programmliste = styled.div`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
 `;
 
-const Title = styled.h2`
-  color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  text-align: center;
+const ProgrammpunktItem = styled.div`
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin-bottom: 6px;
+  background: ${props => (props.$active ? primary(props) : '#232323')};
+  color: ${props => (props.$active ? '#181818' : '#fff')};
+  border-radius: 6px;
+  border: 1.5px solid ${props => (props.$active || props.$isDragging ? primary(props) : 'transparent')};
+  box-shadow: ${props => (props.$dropTarget ? `inset 0 3px 0 ${primary(props)}` : 'none')};
+  opacity: ${props => (props.$isDragging ? 0.5 : 1)};
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+
+  &:hover {
+    border-color: ${primary};
+    background: ${props => (props.$active ? primary(props) : '#2d2d2d')};
+  }
+`;
+
+const DragHandle = styled.div`
+  color: ${props => (props.$active ? '#181818' : '#666')};
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: grab;
+  padding: 4px 2px;
+
+  &:active {
+    cursor: grabbing;
+  }
+`;
+
+const NummerBadge = styled.div`
+  min-width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 0.85rem;
+  background: ${props => (props.$active ? '#181818' : primary(props))};
+  color: ${props => (props.$active ? primary(props) : '#181818')};
+`;
+
+const ItemText = styled.div`
+  min-width: 0;
+  overflow-wrap: anywhere;
+`;
+
+const ItemName = styled.div`
+  font-weight: bold;
+  line-height: 1.3;
+`;
+
+const ItemMeta = styled.div`
+  font-size: 0.85rem;
+  color: ${props => (props.$active ? '#3a3a3a' : '#999')};
+`;
+
+const MoveButtons = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+`;
+
+const MoveButton = styled.button`
+  background: transparent;
+  border: 1px solid ${props => (props.$active ? '#18181855' : '#444')};
+  color: ${props => (props.$active ? '#181818' : '#bbb')};
+  border-radius: 4px;
+  width: 26px;
+  height: 20px;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+
+  &:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  &:not(:disabled):hover {
+    border-color: ${primary};
+  }
+`;
+
+const FormPanel = styled(Panel)`
+  overflow: hidden;
+`;
+
+const FormScroll = styled.div`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+
+  @media (max-width: 600px) {
+    padding: 16px 14px;
+  }
+`;
+
+const FormHeader = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 18px;
 `;
 
+const Title = styled.h2`
+  color: ${primary};
+  margin: 0;
+  font-size: 1.5rem;
+`;
+
+const DirtyHint = styled.span`
+  color: #ffb84d;
+  font-size: 0.9rem;
+`;
+
 const Form = styled.form`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+
+  @media (max-width: 600px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;
+
+const Field = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 6px;
+  min-width: 0;
+  grid-column: ${props => (props.$full ? '1 / -1' : 'auto')};
 `;
 
 const Label = styled.label`
-  color: #fff;
+  color: #ddd;
   font-weight: 500;
-  margin-bottom: 4px;
+  font-size: 0.95rem;
+`;
+
+const inputStyles = `
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid #444;
+  background: #232323;
+  color: #fff;
+  font-size: 1rem;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
 `;
 
 const Input = styled.input`
-  padding: 10px;
-  border-radius: 6px;
-  border: 1px solid #444;
-  background: #232323;
-  color: #fff;
-  font-size: 1rem;
+  ${inputStyles}
+
+  &:focus {
+    outline: none;
+    border-color: ${primary};
+  }
 `;
 
 const Select = styled.select`
-  padding: 10px;
-  border-radius: 6px;
-  border: 1px solid #444;
-  background: #232323;
-  color: #fff;
-  font-size: 1rem;
+  ${inputStyles}
+
+  &:focus {
+    outline: none;
+    border-color: ${primary};
+  }
+`;
+
+const TextArea = styled.textarea`
+  ${inputStyles}
+  min-height: 110px;
+  resize: vertical;
+  line-height: 1.4;
+
+  &:focus {
+    outline: none;
+    border-color: ${primary};
+  }
 `;
 
 const CheckboxRow = styled.div`
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   align-items: center;
+  color: #ddd;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+`;
+
+const NamensInputRow = styled.div`
+  display: flex;
+  gap: 8px;
 `;
 
 const NamensListeBox = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   background: #232323;
   border-radius: 6px;
   border: 1px solid #444;
-  padding: 10px;
-  margin-top: 4px;
+  padding: 8px 10px;
   min-height: 38px;
+  box-sizing: border-box;
 `;
 
 const NamensItem = styled.span`
-  display: inline-block;
-  background: #fbbf24;
+  display: inline-flex;
+  align-items: center;
+  background: ${primary};
   color: #181818;
   border-radius: 4px;
-  padding: 2px 8px;
-  margin: 2px 4px 2px 0;
+  padding: 2px 4px 2px 8px;
   font-size: 0.95em;
 `;
 
 const RemoveName = styled.button`
   background: none;
   border: none;
-  color: #c00;
+  color: #7a0000;
   font-weight: bold;
-  margin-left: 4px;
+  font-size: 1rem;
+  margin-left: 2px;
   cursor: pointer;
 `;
 
-const ButtonRow = styled.div`
+const Section = styled.details`
+  grid-column: 1 / -1;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 10px 14px;
+
+  summary {
+    cursor: pointer;
+    color: ${primary};
+    font-weight: bold;
+  }
+
+  &[open] summary {
+    margin-bottom: 12px;
+  }
+`;
+
+const SectionFields = styled.div`
   display: flex;
-  gap: 16px;
-  justify-content: center;
-  margin-top: 12px;
+  flex-direction: column;
+  gap: 14px;
+`;
+
+const ButtonBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 24px;
+  border-top: 1px solid #333;
+  background: #161616;
+  border-radius: 0 0 8px 8px;
+
+  @media (max-width: 600px) {
+    padding: 10px 14px;
+  }
+`;
+
+const Spacer = styled.div`
+  flex: 1;
 `;
 
 const Button = styled.button`
-  padding: 12px 24px;
-  border: none;
+  padding: 10px 20px;
   border-radius: 6px;
   font-weight: bold;
   font-size: 1rem;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.2s, opacity 0.2s;
+  border: 1px solid transparent;
+
   &.yellow {
-    background: #fbbf24;
+    background: ${primary};
     color: #181818;
   }
-  &.yellow:disabled {
-    background: #ffe066;
-    color: #888;
-    cursor: not-allowed;
-  }
   &.gray {
-    background: #444;
+    background: #3a3a3a;
     color: #fff;
+  }
+  &.danger {
+    background: transparent;
+    color: #ff6b6b;
+    border-color: #ff6b6b88;
+  }
+  &.danger:hover {
+    background: #dc354522;
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 `;
 
 const Message = styled.div`
-  text-align: center;
-  margin: 10px 0;
-  color: ${props => props.error ? '#dc3545' : '#28a745'};
   font-weight: bold;
+  color: ${props => (props.$error ? '#ff6b6b' : '#28a745')};
 `;
+
+const EMPTY_FORM = {
+  name: '',
+  typ: '',
+  dauer: '', // Wird in Minuten angezeigt
+  trainer: '',
+  betreuer: '',
+  buehne: '',
+  einzugCD: false,
+  auszugCD: false,
+  namensliste: [],
+  anmoderation: '',
+  abmoderation: '',
+  notizen: ''
+};
+
+const TEXT_FIELDS = ['anmoderation', 'abmoderation', 'notizen'];
+
+const formFromProgrammpunkt = pp => {
+  if (!pp) return { ...EMPTY_FORM };
+  return {
+    name: pp.name || '',
+    typ: pp.typ || '',
+    dauer: pp.dauer ? (pp.dauer / 60).toString() : '', // Sekunden zu Minuten konvertieren
+    trainer: pp.trainer || '',
+    betreuer: pp.betreuer || '',
+    buehne: pp.buehne || '',
+    einzugCD: !!pp.einzugCD,
+    auszugCD: !!pp.auszugCD,
+    namensliste: pp.namensliste || [],
+    anmoderation: pp.anmoderation || '',
+    abmoderation: pp.abmoderation || '',
+    notizen: pp.notizen || ''
+  };
+};
+
+const formatGesamtdauer = sekunden => {
+  const minuten = Math.round(sekunden / 60);
+  const h = Math.floor(minuten / 60);
+  const m = minuten % 60;
+  return h > 0 ? `${h} h ${m.toString().padStart(2, '0')} min` : `${m} min`;
+};
+
+const formatDauer = sekunden => {
+  if (!sekunden) return '';
+  const min = sekunden / 60;
+  return Number.isInteger(min) ? `${min} min` : `${min.toFixed(1).replace('.', ',')} min`;
+};
 
 function ProgrammBearbeiten() {
   const { aktiveSitzung } = useContext(SitzungContext);
   const [typen, setTypen] = useState([]);
   const [programmpunkte, setProgrammpunkte] = useState([]);
   const [selected, setSelected] = useState(null); // aktuell ausgewählter Programmpunkt
-  const [formData, setFormData] = useState({
-    name: '',
-    typ: '',
-    dauer: '', // Wird in Minuten angezeigt
-    trainer: '',
-    betreuer: '',
-    buehne: '',
-    einzugCD: false,
-    auszugCD: false,
-    namensliste: [],
-    namensInput: ''
-  });
+  const [formData, setFormData] = useState({ ...EMPTY_FORM });
+  const [namensInput, setNamensInput] = useState('');
+  const [insertAfter, setInsertAfter] = useState('end'); // 'end' oder Index des Vorgängers
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState('');
-  
+
   // Drag & Drop States
   const [draggedItem, setDraggedItem] = useState(null);
   const [dragOverItem, setDragOverItem] = useState(null);
+
+  const baseline = useMemo(() => formFromProgrammpunkt(selected), [selected]);
+  const isDirty = useMemo(
+    () => JSON.stringify(formData) !== JSON.stringify(baseline) || namensInput.trim() !== '',
+    [formData, baseline, namensInput]
+  );
+
+  const gesamtdauer = useMemo(
+    () => programmpunkte.reduce((sum, pp) => sum + (pp.dauer || 0), 0),
+    [programmpunkte]
+  );
 
   useEffect(() => {
     loadTypen();
@@ -225,23 +495,27 @@ function ProgrammBearbeiten() {
   }, [aktiveSitzung]);
 
   useEffect(() => {
-    if (selected) {
-      setFormData({
-        name: selected.name || '',
-        typ: selected.typ || '',
-        dauer: selected.dauer ? (selected.dauer / 60).toString() : '', // Sekunden zu Minuten konvertieren
-        trainer: selected.trainer || '',
-        betreuer: selected.betreuer || '',
-        buehne: selected.buehne || '',
-        einzugCD: !!selected.einzugCD,
-        auszugCD: !!selected.auszugCD,
-        namensliste: selected.namensliste || [],
-        namensInput: ''
-      });
-    } else {
-      resetForm();
-    }
+    setFormData(formFromProgrammpunkt(selected));
+    setNamensInput('');
   }, [selected]);
+
+  // Erfolgsmeldungen nach kurzer Zeit ausblenden
+  useEffect(() => {
+    if (!message || message.startsWith('Fehler') || message.startsWith('Bitte')) return undefined;
+    const t = setTimeout(() => setMessage(''), 3000);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  // Warnung beim Verlassen der Seite mit ungespeicherten Änderungen
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handler = e => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
 
   const loadTypen = async () => {
     try {
@@ -253,13 +527,37 @@ function ProgrammBearbeiten() {
   };
 
   const loadProgrammpunkte = async () => {
-    if (!aktiveSitzung) return;
+    if (!aktiveSitzung) return [];
     try {
       const response = await axios.get(`/api/sitzung/${aktiveSitzung}`);
-      setProgrammpunkte(response.data.programmpunkte || []);
+      const liste = response.data.programmpunkte || [];
+      setProgrammpunkte(liste);
+      return liste;
     } catch (error) {
       setProgrammpunkte([]);
+      return [];
     }
+  };
+
+  const confirmDiscard = () =>
+    !isDirty || window.confirm('Es gibt ungespeicherte Änderungen. Verwerfen?');
+
+  const selectProgrammpunkt = pp => {
+    if (selected && pp && selected.id === pp.id) return;
+    if (!confirmDiscard()) return;
+    setMessage('');
+    setSelected(pp);
+  };
+
+  const startNew = () => {
+    if (!confirmDiscard()) return;
+    setMessage('');
+    setSelected(null);
+    setFormData({ ...EMPTY_FORM });
+    setNamensInput('');
+    // Standardmäßig hinter dem zuletzt ausgewählten Punkt einfügen
+    const idx = selected ? programmpunkte.findIndex(pp => pp.id === selected.id) : -1;
+    setInsertAfter(idx >= 0 ? String(idx) : 'end');
   };
 
   const handleInputChange = e => {
@@ -271,13 +569,13 @@ function ProgrammBearbeiten() {
   };
 
   const addName = () => {
-    if (formData.namensInput.trim()) {
-      const names = formData.namensInput.split(/[,;]/).map(n => n.trim()).filter(n => n);
+    if (namensInput.trim()) {
+      const names = namensInput.split(/[,;]/).map(n => n.trim()).filter(n => n);
       setFormData(prev => ({
         ...prev,
-        namensliste: [...prev.namensliste, ...names],
-        namensInput: ''
+        namensliste: [...prev.namensliste, ...names]
       }));
+      setNamensInput('');
     }
   };
 
@@ -286,23 +584,6 @@ function ProgrammBearbeiten() {
       ...prev,
       namensliste: prev.namensliste.filter((_, i) => i !== idx)
     }));
-  };
-
-  const resetForm = () => {
-    setFormData({
-      name: '',
-      typ: '',
-      dauer: '', // Wird in Minuten angezeigt
-      trainer: '',
-      betreuer: '',
-      buehne: '',
-      einzugCD: false,
-      auszugCD: false,
-      namensliste: [],
-      namensInput: ''
-    });
-    setSelected(null);
-    setMessage('');
   };
 
   const handleSubmit = async e => {
@@ -315,6 +596,10 @@ function ProgrammBearbeiten() {
       setMessage('Keine aktive Sitzung ausgewählt!');
       return;
     }
+    // Noch nicht übernommene Namen aus dem Eingabefeld mitnehmen
+    const pendingNames = namensInput.split(/[,;]/).map(n => n.trim()).filter(n => n);
+    const namensliste = [...formData.namensliste, ...pendingNames];
+
     setIsSubmitting(true);
     setMessage('');
     try {
@@ -327,17 +612,33 @@ function ProgrammBearbeiten() {
         buehne: formData.buehne,
         einzugCD: formData.einzugCD,
         auszugCD: formData.auszugCD,
-        namensliste: formData.namensliste
+        namensliste
       };
+      // Moderationstexte nur mitsenden, wenn sie hier geändert wurden,
+      // damit parallele Änderungen aus der Moderationsansicht nicht überschrieben werden.
+      TEXT_FIELDS.forEach(field => {
+        if (!selected || formData[field] !== baseline[field]) {
+          if (selected || formData[field].trim()) payload[field] = formData[field];
+        }
+      });
+
       if (selected && selected.id) {
-        await axios.put(`/api/sitzung/${aktiveSitzung}/programmpunkt/${selected.id}`, payload);
-        setMessage('Programmpunkt aktualisiert!');
+        const response = await axios.put(`/api/sitzung/${aktiveSitzung}/programmpunkt/${selected.id}`, payload);
+        await loadProgrammpunkte();
+        setSelected(response.data);
+        setMessage('Programmpunkt gespeichert!');
       } else {
-        await axios.post(`/api/sitzung/${aktiveSitzung}/programmpunkt`, payload);
-        setMessage('Programmpunkt hinzugefügt!');
-        resetForm();
+        if (insertAfter !== 'end') payload.insertAfter = Number(insertAfter);
+        const response = await axios.post(`/api/sitzung/${aktiveSitzung}/programmpunkt`, payload);
+        await loadProgrammpunkte();
+        setFormData({ ...EMPTY_FORM });
+        setNamensInput('');
+        // Nächster neuer Punkt landet direkt hinter dem gerade angelegten
+        if (insertAfter !== 'end' && response.data?.nummer) {
+          setInsertAfter(String(response.data.nummer - 1));
+        }
+        setMessage(`Programmpunkt #${response.data?.nummer ?? ''} hinzugefügt!`);
       }
-      await loadProgrammpunkte();
     } catch (err) {
       setMessage('Fehler beim Speichern!');
     } finally {
@@ -346,19 +647,44 @@ function ProgrammBearbeiten() {
   };
 
   const handleDelete = async () => {
-    if (selected && selected.id) {
-      if (window.confirm('Diesen Programmpunkt wirklich löschen?')) {
-        try {
-          await axios.delete(`/api/sitzung/${aktiveSitzung}/programmpunkt/${selected.id}`);
-          setMessage('Programmpunkt gelöscht!');
-          await loadProgrammpunkte();
-          resetForm();
-        } catch (err) {
-          setMessage('Fehler beim Löschen!');
-        }
+    if (!selected || !selected.id) return;
+    if (!window.confirm(`„${selected.name}“ wirklich löschen?`)) return;
+    try {
+      await axios.delete(`/api/sitzung/${aktiveSitzung}/programmpunkt/${selected.id}`);
+      await loadProgrammpunkte();
+      setSelected(null);
+      setMessage('Programmpunkt gelöscht!');
+    } catch (err) {
+      setMessage('Fehler beim Löschen!');
+    }
+  };
+
+  const handleReset = () => {
+    setFormData(formFromProgrammpunkt(selected));
+    setNamensInput('');
+  };
+
+  const moveItem = async (fromIndex, toIndex) => {
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= programmpunkte.length) return;
+    const neu = [...programmpunkte];
+    const [moved] = neu.splice(fromIndex, 1);
+    neu.splice(toIndex, 0, moved);
+    const nummeriert = neu.map((pp, index) => ({ ...pp, nummer: index + 1 }));
+    setProgrammpunkte(nummeriert); // sofort anzeigen
+
+    try {
+      await axios.put(`/api/sitzung/${aktiveSitzung}/programmpunkte/reorder`, {
+        programmpunkte: nummeriert
+      });
+      const liste = await loadProgrammpunkte();
+      if (selected) {
+        const aktualisiert = liste.find(pp => pp.id === selected.id);
+        if (aktualisiert) setSelected(prev => ({ ...prev, nummer: aktualisiert.nummer }));
       }
-    } else {
-      resetForm();
+    } catch (err) {
+      setMessage('Fehler beim Ändern der Reihenfolge!');
+      console.error('Fehler beim Reorder:', err);
+      loadProgrammpunkte();
     }
   };
 
@@ -370,157 +696,242 @@ function ProgrammBearbeiten() {
 
   const handleDragOver = (e, index) => {
     e.preventDefault();
-    setDragOverItem(index);
+    if (dragOverItem !== index) setDragOverItem(index);
   };
 
-  const handleDragLeave = () => {
+  const handleDragEnd = () => {
+    setDraggedItem(null);
     setDragOverItem(null);
   };
 
   const handleDrop = async (e, dropIndex) => {
     e.preventDefault();
-    if (draggedItem === null || draggedItem === dropIndex) {
-      setDraggedItem(null);
-      setDragOverItem(null);
-      return;
-    }
-
-    try {
-      const newProgrammpunkte = [...programmpunkte];
-      const draggedProgrammpunkt = newProgrammpunkte[draggedItem];
-      
-      // Entferne das gedraggte Element
-      newProgrammpunkte.splice(draggedItem, 1);
-      
-      // Füge es an der neuen Position ein
-      newProgrammpunkte.splice(dropIndex, 0, draggedProgrammpunkt);
-      
-      // Aktualisiere die Nummern
-      newProgrammpunkte.forEach((punkt, index) => {
-        punkt.nummer = index + 1;
-      });
-
-      // Sende die neue Reihenfolge an den Server
-      await axios.put(`/api/sitzung/${aktiveSitzung}/programmpunkte/reorder`, {
-        programmpunkte: newProgrammpunkte
-      });
-
-      setMessage('Reihenfolge erfolgreich geändert!');
-      await loadProgrammpunkte();
-    } catch (err) {
-      setMessage('Fehler beim Ändern der Reihenfolge!');
-      console.error('Fehler beim Reorder:', err);
-    }
-
-    setDraggedItem(null);
-    setDragOverItem(null);
+    const from = draggedItem;
+    handleDragEnd();
+    if (from === null) return;
+    await moveItem(from, dropIndex);
   };
+
+  const isNew = !selected;
+  const title = isNew ? 'Neuer Programmpunkt' : `#${selected.nummer} bearbeiten`;
+
+  if (!aktiveSitzung) {
+    return (
+      <PageContainer>
+        <div style={{ color: '#ccc', gridColumn: '1 / -1', textAlign: 'center', paddingTop: 40 }}>
+          Keine aktive Sitzung ausgewählt. Bitte wählen Sie zuerst in der Verwaltung eine Sitzung aus.
+        </div>
+      </PageContainer>
+    );
+  }
 
   return (
     <PageContainer>
-      <ProgrammlistePanel>
-        <ProgrammlisteTitle>Programmablauf</ProgrammlisteTitle>
-        <ReorderInfo>💡 Ziehen Sie die Programmpunkte, um die Reihenfolge zu ändern</ReorderInfo>
-        <Programmliste>
+      <ListPanel>
+        <ListHeader>
+          <div>
+            <ListTitle>Programmablauf</ListTitle>
+            <ListSummary>
+              {programmpunkte.length} Punkte · {formatGesamtdauer(gesamtdauer)}
+            </ListSummary>
+          </div>
+          <NewButton type="button" $active={isNew} onClick={startNew}>
+            + Neu
+          </NewButton>
+        </ListHeader>
+        <ReorderInfo>Zum Umsortieren ziehen oder die Pfeile nutzen</ReorderInfo>
+        <Programmliste onDragLeave={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setDragOverItem(null);
+        }}>
           {programmpunkte.length === 0 && <div style={{ color: '#888' }}>Keine Programmpunkte vorhanden</div>}
-          {programmpunkte.map((pp, index) => (
-            <ProgrammpunktItem
-              key={pp.id}
-              active={selected && selected.id === pp.id}
-              isDragging={draggedItem === index}
-              draggable
-              onDragStart={(e) => handleDragStart(e, index)}
-              onDragOver={(e) => handleDragOver(e, index)}
-              onDragLeave={handleDragLeave}
-              onDrop={(e) => handleDrop(e, index)}
-              onClick={() => setSelected(pp)}
-            >
-              <DragHandle>⋮⋮</DragHandle>
-              <div style={{ fontWeight: 'bold' }}>{pp.name}</div>
-              <div style={{ fontSize: '0.95em', color: '#888' }}>{pp.typ} &bull; {pp.dauer ? Math.round(pp.dauer / 60) + 'min' : ''}</div>
-            </ProgrammpunktItem>
-          ))}
+          {programmpunkte.map((pp, index) => {
+            const active = !!selected && selected.id === pp.id;
+            return (
+              <ProgrammpunktItem
+                key={pp.id}
+                $active={active}
+                $isDragging={draggedItem === index}
+                $dropTarget={dragOverItem === index && draggedItem !== null && draggedItem !== index}
+                draggable
+                onDragStart={e => handleDragStart(e, index)}
+                onDragOver={e => handleDragOver(e, index)}
+                onDrop={e => handleDrop(e, index)}
+                onDragEnd={handleDragEnd}
+                onClick={() => selectProgrammpunkt(pp)}
+              >
+                <DragHandle $active={active} title="Ziehen zum Verschieben">⋮⋮</DragHandle>
+                <NummerBadge $active={active}>{pp.nummer ?? index + 1}</NummerBadge>
+                <ItemText>
+                  <ItemName>{pp.name}</ItemName>
+                  <ItemMeta $active={active}>
+                    {pp.typ}{pp.dauer ? ` · ${formatDauer(pp.dauer)}` : ''}
+                  </ItemMeta>
+                </ItemText>
+                <MoveButtons>
+                  <MoveButton
+                    type="button"
+                    $active={active}
+                    disabled={index === 0}
+                    title="Nach oben"
+                    aria-label={`${pp.name} nach oben verschieben`}
+                    onClick={e => { e.stopPropagation(); moveItem(index, index - 1); }}
+                  >
+                    ▲
+                  </MoveButton>
+                  <MoveButton
+                    type="button"
+                    $active={active}
+                    disabled={index === programmpunkte.length - 1}
+                    title="Nach unten"
+                    aria-label={`${pp.name} nach unten verschieben`}
+                    onClick={e => { e.stopPropagation(); moveItem(index, index + 1); }}
+                  >
+                    ▼
+                  </MoveButton>
+                </MoveButtons>
+              </ProgrammpunktItem>
+            );
+          })}
         </Programmliste>
-        <button style={{marginTop:16, background:'#444', color:'#fff', border:'none', borderRadius:6, padding:'10px 18px', fontWeight:'bold', cursor:'pointer'}} onClick={resetForm}>
-          + Neuer Programmpunkt
-        </button>
-      </ProgrammlistePanel>
-      <div>
-        <Container>
-          <Title>Programm bearbeiten</Title>
-          {message && <Message error={message.startsWith('Fehler')}>{message}</Message>}
-          <Form onSubmit={handleSubmit}>
-            <Label>Name *</Label>
-            <Input name="name" value={formData.name} onChange={handleInputChange} required />
+      </ListPanel>
 
-            <Label>Typ *</Label>
-            <Select name="typ" value={formData.typ} onChange={handleInputChange} required>
-              <option value="">Typ wählen</option>
-              {typen.map(typ => <option key={typ} value={typ}>{typ}</option>)}
-            </Select>
+      <FormPanel>
+        <FormScroll>
+          <FormHeader>
+            <Title>{title}</Title>
+            {isDirty && <DirtyHint>● ungespeicherte Änderungen</DirtyHint>}
+          </FormHeader>
+          <Form id="programmpunkt-form" onSubmit={handleSubmit}>
+            <Field $full>
+              <Label htmlFor="pp-name">Name *</Label>
+              <Input id="pp-name" name="name" value={formData.name} onChange={handleInputChange} required />
+            </Field>
 
-            <Label>Dauer (Minuten)</Label>
-            <Input name="dauer" type="number" min="0" step="0.5" value={formData.dauer} onChange={handleInputChange} placeholder="5" />
+            <Field>
+              <Label htmlFor="pp-typ">Typ *</Label>
+              <Select id="pp-typ" name="typ" value={formData.typ} onChange={handleInputChange} required>
+                <option value="">Typ wählen</option>
+                {typen.map(typ => <option key={typ} value={typ}>{typ}</option>)}
+              </Select>
+            </Field>
 
-            <Label>Trainer</Label>
-            <Input name="trainer" value={formData.trainer} onChange={handleInputChange} />
+            <Field>
+              <Label htmlFor="pp-dauer">Dauer (Minuten)</Label>
+              <Input id="pp-dauer" name="dauer" type="number" min="0" step="0.5" value={formData.dauer} onChange={handleInputChange} placeholder="5" />
+            </Field>
 
-            <Label>Betreuer</Label>
-            <Input name="betreuer" value={formData.betreuer} onChange={handleInputChange} />
+            {isNew && (
+              <Field $full>
+                <Label htmlFor="pp-position">Position</Label>
+                <Select id="pp-position" value={insertAfter} onChange={e => setInsertAfter(e.target.value)}>
+                  <option value="end">Am Ende anfügen</option>
+                  <option value="-1">Ganz am Anfang</option>
+                  {programmpunkte.map((pp, index) => (
+                    <option key={pp.id} value={String(index)}>
+                      Nach #{pp.nummer ?? index + 1} {pp.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
 
-            <Label>Bühne</Label>
-            <Input 
-              name="buehne" 
-              value={formData.buehne} 
-              onChange={handleInputChange} 
-              placeholder="z.B. Bütt, Notenständer, frei"
-            />
+            <Field>
+              <Label htmlFor="pp-trainer">Trainer</Label>
+              <Input id="pp-trainer" name="trainer" value={formData.trainer} onChange={handleInputChange} />
+            </Field>
 
-            <CheckboxRow>
-              <label>
-                <input type="checkbox" name="einzugCD" checked={formData.einzugCD} onChange={handleInputChange} /> Einzug von CD
-              </label>
-              <label>
-                <input type="checkbox" name="auszugCD" checked={formData.auszugCD} onChange={handleInputChange} /> Auszug von CD
-              </label>
-            </CheckboxRow>
+            <Field>
+              <Label htmlFor="pp-betreuer">Betreuer</Label>
+              <Input id="pp-betreuer" name="betreuer" value={formData.betreuer} onChange={handleInputChange} />
+            </Field>
 
-            <Label>Namensliste (Komma oder Semikolon getrennt)</Label>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <Field $full>
+              <Label htmlFor="pp-buehne">Bühne</Label>
               <Input
-                name="namensInput"
-                value={formData.namensInput}
+                id="pp-buehne"
+                name="buehne"
+                value={formData.buehne}
                 onChange={handleInputChange}
-                placeholder="z.B. Max, Anna; Peter"
-                onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addName())}
+                placeholder="z.B. Bütt, Notenständer, frei"
               />
-              <Button type="button" className="yellow" style={{ minWidth: 90 }} onClick={addName}>
-                Hinzufügen
-              </Button>
-            </div>
-            <NamensListeBox>
-              {formData.namensliste.length === 0 && <span style={{ color: '#888' }}>Keine Namen hinzugefügt</span>}
-              {formData.namensliste.map((name, idx) => (
-                <NamensItem key={idx}>
-                  {name}
-                  <RemoveName type="button" onClick={() => removeName(idx)}>×</RemoveName>
-                </NamensItem>
-              ))}
-            </NamensListeBox>
+            </Field>
 
-            <ButtonRow>
-              <Button type="button" className="gray" onClick={handleDelete}>
-                Löschen
-              </Button>
-              <Button type="submit" className="yellow" disabled={isSubmitting}>
-                Änderungen speichern
-              </Button>
-            </ButtonRow>
+            <Field $full>
+              <CheckboxRow>
+                <label>
+                  <input type="checkbox" name="einzugCD" checked={formData.einzugCD} onChange={handleInputChange} /> Einzug von CD
+                </label>
+                <label>
+                  <input type="checkbox" name="auszugCD" checked={formData.auszugCD} onChange={handleInputChange} /> Auszug von CD
+                </label>
+              </CheckboxRow>
+            </Field>
+
+            <Field $full>
+              <Label htmlFor="pp-namen">Namensliste (Komma oder Semikolon getrennt)</Label>
+              <NamensInputRow>
+                <Input
+                  id="pp-namen"
+                  value={namensInput}
+                  onChange={e => setNamensInput(e.target.value)}
+                  placeholder="z.B. Max, Anna; Peter"
+                  onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addName())}
+                />
+                <Button type="button" className="gray" style={{ flexShrink: 0 }} onClick={addName}>
+                  Hinzufügen
+                </Button>
+              </NamensInputRow>
+              <NamensListeBox>
+                {formData.namensliste.length === 0 && <span style={{ color: '#888' }}>Keine Namen hinzugefügt</span>}
+                {formData.namensliste.map((name, idx) => (
+                  <NamensItem key={`${name}-${idx}`}>
+                    {name}
+                    <RemoveName type="button" aria-label={`${name} entfernen`} onClick={() => removeName(idx)}>×</RemoveName>
+                  </NamensItem>
+                ))}
+              </NamensListeBox>
+            </Field>
+
+            <Section>
+              <summary>Moderationstexte und Notizen</summary>
+              <SectionFields>
+                <Field>
+                  <Label htmlFor="pp-anmoderation">Anmoderation</Label>
+                  <TextArea id="pp-anmoderation" name="anmoderation" value={formData.anmoderation} onChange={handleInputChange} />
+                </Field>
+                <Field>
+                  <Label htmlFor="pp-abmoderation">Abmoderation</Label>
+                  <TextArea id="pp-abmoderation" name="abmoderation" value={formData.abmoderation} onChange={handleInputChange} />
+                </Field>
+                <Field>
+                  <Label htmlFor="pp-notizen">Notizen</Label>
+                  <TextArea id="pp-notizen" name="notizen" value={formData.notizen} onChange={handleInputChange} />
+                </Field>
+              </SectionFields>
+            </Section>
           </Form>
-        </Container>
-      </div>
+        </FormScroll>
+
+        <ButtonBar>
+          {!isNew && (
+            <Button type="button" className="danger" onClick={handleDelete}>
+              Löschen
+            </Button>
+          )}
+          {message && <Message $error={message.startsWith('Fehler') || message.startsWith('Bitte')}>{message}</Message>}
+          <Spacer />
+          {isDirty && (
+            <Button type="button" className="gray" onClick={handleReset}>
+              Verwerfen
+            </Button>
+          )}
+          <Button type="submit" form="programmpunkt-form" className="yellow" disabled={isSubmitting || (!isNew && !isDirty)}>
+            {isNew ? 'Hinzufügen' : 'Speichern'}
+          </Button>
+        </ButtonBar>
+      </FormPanel>
     </PageContainer>
   );
 }
 
-export default ProgrammBearbeiten; 
+export default ProgrammBearbeiten;
