@@ -8,13 +8,39 @@ import ZettelSystem from './ZettelSystem';
 
 const Container = styled.div`
   display: grid;
-  grid-template-columns: 340px 1fr 400px;
-  grid-template-rows: 60px 1fr;
+  grid-template-columns: minmax(260px, 340px) minmax(320px, 1fr) minmax(260px, 400px);
+  grid-template-rows: auto minmax(0, 1fr);
   height: calc(100vh - 60px);
   gap: 10px;
   padding: 10px;
   background: #000;
+
+  /* Kleinere Bildschirme: Seite darf scrollen, Namensliste rutscht nach unten */
+  @media (max-width: 1100px) {
+    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    height: auto;
+    min-height: calc(100vh - 60px);
+  }
+
+  @media (max-width: 900px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 `;
+
+const CenterColumn = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+
+  @media (max-width: 1100px) {
+    min-height: 65vh;
+  }
+`;
+
+
 
 const StatusBar = styled.div`
   grid-column: 1 / -1;
@@ -24,15 +50,25 @@ const StatusBar = styled.div`
   background: linear-gradient(90deg, #1a1a1a 0%, #2d2d2d 100%);
   border: 2px solid #333;
   border-radius: 8px;
-  padding: 0 20px;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  min-height: 60px;
+  padding: 8px 20px;
   font-size: 1.2rem;
   font-weight: bold;
+
+  @media (max-width: 1100px) {
+    justify-content: flex-start;
+    font-size: 1rem;
+    padding: 8px 12px;
+  }
 `;
 
 const StatusItem = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 `;
 
 const StatusLabel = styled.span`
@@ -59,6 +95,28 @@ const Panel = styled.div`
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+
+  @media (max-width: 480px) {
+    padding: 12px;
+  }
+`;
+
+const ProgramPanel = styled(Panel)`
+  @media (max-width: 1100px) {
+    max-height: 65vh;
+  }
+
+  @media (max-width: 900px) {
+    max-height: 38vh;
+  }
+`;
+
+const InfoPanel = styled(Panel)`
+  @media (max-width: 1100px) {
+    grid-column: 1 / -1;
+  }
 `;
 
 const PanelTitle = styled.h3`
@@ -113,7 +171,15 @@ const ProgramList = styled.div`
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
+  min-height: 0;
   -webkit-overflow-scrolling: touch;
+`;
+
+/* So breit wie der längste Eintrag (mindestens Panelbreite), damit alle
+   Einträge gleich breit sind und gemeinsam quer scrollen. */
+const ProgramListInner = styled.div`
+  width: max-content;
+  min-width: 100%;
 `;
 
 const ProgramItem = styled.div`
@@ -126,9 +192,9 @@ const ProgramItem = styled.div`
   font-size: 1.1rem;
   font-weight: ${props => props.active ? 'bold' : 'normal'};
   color: ${props => props.active ? '#181818' : '#fff'};
+  /* Kein Umbruch: lange Namen per Querscroll lesen. Die Liste macht alle
+     Einträge so breit wie den längsten, damit der Hintergrund den Text abdeckt. */
   white-space: nowrap;
-  display: flex;
-  align-items: center;
   line-height: 1.3;
   min-height: 44px;
   box-sizing: border-box;
@@ -153,6 +219,7 @@ const ProgramDuration = styled.span`
 
 const TextArea = styled.textarea`
   flex: 1;
+  min-height: 120px;
   background: #2d2d2d;
   border: 1px solid #555;
   border-radius: 6px;
@@ -419,7 +486,15 @@ function ModeratorView() {
       
       // Wenn kein Programmpunkt ausgewählt ist, den ersten nehmen
       if (!currentSelected && response.data.programmpunkte.length > 0) {
-        setSelectedProgrammpunkt(response.data.programmpunkte[0]);
+        // Ersten Punkt anzeigen, inkl. Texte (ohne den Timer zu starten)
+        const first = response.data.programmpunkte[0];
+        setSelectedProgrammpunkt(first);
+        setEditingTexts({
+          anmoderation: first.anmoderation || '',
+          notizen: first.notizen || '',
+          abmoderation: first.abmoderation || ''
+        });
+        setIsNotizenOpen(isMeaningfulNotizen(first.notizen));
       } else if (currentSelected && response.data.programmpunkte.length > 0) {
         // Den aktuell ausgewählten Programmpunkt in der aktualisierten Liste finden
         const updatedProgrammpunkt = response.data.programmpunkte.find(
@@ -614,9 +689,10 @@ function ModeratorView() {
       </StatusBar>
 
       {/* Programmablauf (Links) */}
-      <Panel>
+      <ProgramPanel>
         <PanelTitle>Programmablauf</PanelTitle>
         <ProgramList>
+          <ProgramListInner>
           {sitzung.programmpunkte.map((programmpunkt) => (
             <ProgramItem
               key={programmpunkt.id}
@@ -626,11 +702,12 @@ function ModeratorView() {
               {programmpunkt.nummer} {programmpunkt.typ} {programmpunkt.name}
             </ProgramItem>
           ))}
+        </ProgramListInner>
         </ProgramList>
-      </Panel>
+      </ProgramPanel>
 
       {/* Mitte - Anmoderation, Notizen, Abmoderation */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <CenterColumn>
         <Panel style={{ flex: '1' }}>
           <PanelTitle>Anmoderation</PanelTitle>
           <TextArea
@@ -680,10 +757,10 @@ function ModeratorView() {
         {saveStatus === 'error' && (
           <div style={{ color: '#dc3545', textAlign: 'center', marginTop: 4, fontSize: '0.95rem' }}>Fehler beim Speichern</div>
         )}
-      </div>
+      </CenterColumn>
 
       {/* Rechts - Namensliste, Trainer, Betreuer */}
-      <Panel>
+      <InfoPanel>
         <PanelTitle>Namensliste</PanelTitle>
         <NamensListe>
           {selectedProgrammpunkt?.namensliste?.map((name, index) => (
@@ -709,7 +786,7 @@ function ModeratorView() {
             </TrainerBetreuerValue>
           </TrainerBetreuerItem>
         </TrainerBetreuerSection>
-      </Panel>
+      </InfoPanel>
     </Container>
   );
 }
