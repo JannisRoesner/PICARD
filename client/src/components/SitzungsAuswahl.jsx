@@ -264,6 +264,7 @@ function SitzungsAuswahl() {
   const [renameName, setRenameName] = useState('');
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [notfallExporting, setNotfallExporting] = useState(false);
   const fileInputRef = useRef();
   const context = useContext(SitzungContext);
   const { theme } = useTheme();
@@ -456,6 +457,43 @@ function SitzungsAuswahl() {
     }
   };
 
+  const notfallExport = async () => {
+    if (!aktiveSitzung) {
+      alert('Keine aktive Sitzung zum Exportieren');
+      return;
+    }
+
+    try {
+      setNotfallExporting(true);
+      const response = await axios.get(`/api/sitzung/${aktiveSitzung}/notfall-export`, {
+        responseType: 'blob'
+      });
+
+      const contentDisposition = response.headers['content-disposition'] || '';
+      const utf8Name = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+      const plainName = contentDisposition.match(/filename="?([^";]+)"?/i);
+      const fileName = (utf8Name && decodeURIComponent(utf8Name[1]))
+        || plainName?.[1]
+        || `Notfall_${new Date().toISOString().split('T')[0]}.zip`;
+
+      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/zip' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Fehler beim Notfall-Export:', error);
+      alert(error?.response?.status === 401
+        ? 'Bitte erneut anmelden, um den Notfall-Export herunterzuladen.'
+        : 'Fehler beim Notfall-Export');
+    } finally {
+      setNotfallExporting(false);
+    }
+  };
+
   const importSitzung = async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -577,6 +615,16 @@ function SitzungsAuswahl() {
               title="Aktive Sitzung exportieren"
             >
               {exporting ? '...' : '💾 Exportieren'}
+            </Button>
+          )}
+          {aktiveSitzung && (
+            <Button
+              className="secondary"
+              onClick={notfallExport}
+              disabled={notfallExporting}
+              title="Notfall-ZIP: ein Ordner pro Programmpunkt mit Audiodateien und Pinnwand-Notizen als Text"
+            >
+              {notfallExporting ? '...' : '🆘 Notfall-ZIP'}
             </Button>
           )}
           <Button 
