@@ -203,9 +203,46 @@ const AudioMeta = styled.div`
 
 const colors = ['#fbbf24', '#ffd166', '#caffbf', '#a0c4ff', '#ffadad', '#fdffb6'];
 
+const UploadStatus = styled.span`
+  color: #fbbf24;
+  font-weight: bold;
+  font-size: 0.9rem;
+`;
+
 function randomId() { return Math.random().toString(36).slice(2, 9); }
 
-export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
+const getNoteGeometry = (note) => `${note.x}|${note.y}|${note.width}|${note.height}`;
+
+const defaultPinboardApi = {
+  save: (sitzungId, punktId, notes, seenIds) => axios.put(`/api/sitzung/${sitzungId}/programmpunkt/${punktId}`, {
+    pinboardNotes: notes,
+    pinboardSeenIds: seenIds
+  }).then(() => notes),
+  uploadAudio: (sitzungId, punktId, formData, onUploadProgress) => axios.post(
+    `/api/sitzung/${sitzungId}/programmpunkt/${punktId}/pinboard-audio`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' }, onUploadProgress }
+  ).then(res => res.data),
+  deleteAudio: (sitzungId, punktId, note) => axios.delete(`/api/sitzung/${sitzungId}/programmpunkt/${punktId}/pinboard-audio`, {
+    data: { audioStoragePath: note.audioStoragePath }
+  })
+};
+
+/**
+ * Pinnwand eines Programmpunkts.
+ * - Standard: Technik-Ansicht mit vollen Rechten.
+ * - variant="gast": Ansicht für Mitwirkende über einen Link (größere,
+ *   selbsterklärende Knöpfe). Gespeichert wird dann über `api`.
+ */
+export default function Pinboard({
+  sitzungId,
+  programmpunkt,
+  onSaved,
+  api = defaultPinboardApi,
+  variant,
+  toolbarExtra
+}) {
+  const isGast = variant === 'gast';
   const [notes, setNotes] = useState([]);
   const [activeColor, setActiveColor] = useState(colors[0]);
   const [audioUi, setAudioUi] = useState({});
@@ -215,6 +252,13 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   const audioElementRefs = useRef({});
   const [offlineSources, setOfflineSources] = useState({});
   const [offlineVersion, setOfflineVersion] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState(null); // null oder 0-100
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const seenIdsRef = useRef(new Set());
+  const savingRef = useRef(false);
+  const layoutRevRef = useRef({});
+  const boardScrollRef = useRef(null);
 
   useEffect(() => subscribeOfflineAudio(() => setOfflineVersion(v => v + 1)), []);
 
@@ -240,8 +284,38 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   }, [notes, offlineVersion]);
 
   useEffect(() => {
-    setNotes(Array.isArray(programmpunkt?.pinboardNotes) ? programmpunkt.pinboardNotes : []);
+    seenIdsRef.current = new Set();
+    layoutRevRef.current = {};
   }, [programmpunkt?.id]);
+
+  // Änderungen von außen (z.B. ein Mitwirkender schreibt gerade über seinen
+  // Link) übernehmen, solange hier nichts ungespeichert ist.
+  useEffect(() => {
+    const incoming = Array.isArray(programmpunkt?.pinboardNotes) ? programmpunkt.pinboardNotes : [];
+    incoming.forEach(note => note?.id && seenIdsRef.current.add(note.id));
+    if (saveTimer.current || savingRef.current) return;
+    const current = notesRef.current;
+    if (JSON.stringify(current) === JSON.stringify(incoming)) return;
+    const currentById = new Map(current.map(note => [note.id, note]));
+    incoming.forEach(note => {
+      const local = currentById.get(note.id);
+      if (local && getNoteGeometry(local) !== getNoteGeometry(note)) {
+        layoutRevRef.current[note.id] = (layoutRevRef.current[note.id] || 0) + 1;
+      }
+    });
+    setNotes(incoming);
+  }, [programmpunkt?.id, programmpunkt?.pinboardNotes]);
+
+  const getNextNotePosition = () => {
+    // Neue Zettel in den sichtbaren Bereich legen, auch wenn die Pinnwand gescrollt ist.
+    const scroller = boardScrollRef.current;
+    const offsetX = scroller ? scroller.scrollLeft : 0;
+    const offsetY = scroller ? scroller.scrollTop : 0;
+    return {
+      x: offsetX + 20 + (notes.length * 12) % 200,
+      y: offsetY + 20 + (notes.length * 18) % 200
+    };
+  };
 
   const addNote = () => {
     const now = new Date().toISOString();
@@ -249,17 +323,16 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       id: randomId(),
       type: 'text',
       title: 'Notiz',
-      x: 20 + (notes.length * 12) % 200,
-      y: 20 + (notes.length * 18) % 200,
-      width: 200,
-      height: 140,
+      ...getNextNotePosition(),
+      width: isGast ? 240 : 200,
+      height: isGast ? 180 : 140,
       color: activeColor,
       text: '',
       zIndex: (notes.reduce((m, n) => Math.max(m, n.zIndex || 1), 1) + 1),
       createdAt: now,
       updatedAt: now
     };
-    const next = [...notes, newNote];
+    const next = [...notesRef.current, newNote];
     setNotes(next);
     scheduleSave(next);
   };
@@ -328,8 +401,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       id: randomId(),
       type: 'audio',
       title: audioPayload.audioName || 'Audio',
-      x: 20 + (notes.length * 12) % 200,
-      y: 20 + (notes.length * 18) % 200,
+      ...getNextNotePosition(),
       width: 280,
       height: NOTE_MIN_SIZE.audio.height,
       color: activeColor,
@@ -343,7 +415,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       updatedAt: now
     };
 
-    const next = [...notes, newNote];
+    const next = [...notesRef.current, newNote];
     setNotes(next);
     setAudioUi(prev => ({
       ...prev,
@@ -360,8 +432,9 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('audio/')) {
-      alert('Bitte eine Audio-Datei auswählen.');
+    const looksLikeAudio = file.type.startsWith('audio/') || /\.(mp3|wav|aac|m4a|wma|ogg|oga|opus|flac|aiff?)$/i.test(file.name || '');
+    if (!looksLikeAudio) {
+      alert('Das ist keine Musik-Datei. Bitte eine Audio-Datei auswählen (z.B. MP3 oder WAV).');
       event.target.value = '';
       return;
     }
@@ -376,17 +449,29 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       const formData = new FormData();
       formData.append('audio', file);
 
-      const [uploadResponse, waveformBars] = await Promise.all([
-        axios.post(`/api/sitzung/${sitzungId}/programmpunkt/${programmpunkt.id}/pinboard-audio`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+      setUploadProgress(0);
+      const [uploadPayload, waveformBars] = await Promise.all([
+        api.uploadAudio(sitzungId, programmpunkt.id, formData, (progressEvent) => {
+          if (progressEvent.total) {
+            setUploadProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
+          }
         }),
         extractWaveformBarsFromFile(file).catch(() => createFallbackAudioBars(file.name))
       ]);
 
-      addAudioNote(uploadResponse.data, waveformBars);
+      addAudioNote(uploadPayload, waveformBars);
     } catch (error) {
-      alert('Audio-Datei konnte nicht verarbeitet werden.');
+      const status = error?.response?.status;
+      const serverMessage = error?.response?.data?.error;
+      if (status === 413) {
+        alert('Die Datei ist zu groß (höchstens 50 MB). Bitte eine kleinere Datei wählen, z.B. als MP3.');
+      } else if (serverMessage) {
+        alert(`Die Musik konnte nicht hochgeladen werden: ${serverMessage}`);
+      } else {
+        alert('Die Musik konnte nicht hochgeladen werden. Bitte prüfe deine Internetverbindung und versuche es noch einmal.');
+      }
     } finally {
+      setUploadProgress(null);
       event.target.value = '';
     }
   };
@@ -462,7 +547,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   };
 
   const updateNote = (id, patch) => {
-    const next = notes.map(n => n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n);
+    const next = notesRef.current.map(n => n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n);
     setNotes(next);
     scheduleSave(next);
   };
@@ -471,7 +556,9 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
     const noteToRemove = notes.find((note) => note.id === id);
     const noteTitle = getNoteTitle(noteToRemove) || (noteToRemove?.type === 'audio' ? 'diese Audio-Notiz' : 'diese Notiz');
     
-    const confirmDelete = window.confirm(`Möchten Sie "${noteTitle}" wirklich löschen?`);
+    const confirmDelete = window.confirm(isGast
+      ? `Möchtest du „${noteTitle}“ wirklich löschen?`
+      : `Möchten Sie "${noteTitle}" wirklich löschen?`);
     if (!confirmDelete) {
       return;
     }
@@ -487,15 +574,13 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
       return nextUi;
     });
 
-    if (noteToRemove?.type === 'audio' && noteToRemove.audioStoragePath && sitzungId && programmpunkt?.id) {
-      axios.delete(`/api/sitzung/${sitzungId}/programmpunkt/${programmpunkt.id}/pinboard-audio`, {
-        data: { audioStoragePath: noteToRemove.audioStoragePath }
-      }).catch(() => {
+    if (api.deleteAudio && noteToRemove?.type === 'audio' && noteToRemove.audioStoragePath && sitzungId && programmpunkt?.id) {
+      api.deleteAudio(sitzungId, programmpunkt.id, noteToRemove).catch(() => {
         console.warn('Audio-Datei konnte serverseitig nicht gelöscht werden.');
       });
     }
 
-    const next = notes.filter(n => n.id !== id);
+    const next = notesRef.current.filter(n => n.id !== id);
     setNotes(next);
     scheduleSave(next);
   };
@@ -508,17 +593,20 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setSaveState('saving');
     saveTimer.current = setTimeout(async () => {
+      saveTimer.current = null;
+      savingRef.current = true;
       try {
-        await axios.put(`/api/sitzung/${targetSitzungId}/programmpunkt/${targetProgrammpunktId}`, {
-          pinboardNotes: payload
-        });
+        payload.forEach(note => note?.id && seenIdsRef.current.add(note.id));
+        const saved = await api.save(targetSitzungId, targetProgrammpunktId, payload, [...seenIdsRef.current]);
         setSaveState('saved');
         setTimeout(() => setSaveState(''), 1000);
-        onSaved && onSaved(payload);
+        onSaved && onSaved(saved || payload);
       } catch (e) {
         console.error('Fehler beim Speichern der Pinwand-Notizen:', e);
         setSaveState('error');
-        setTimeout(() => setSaveState(''), 1500);
+        setTimeout(() => setSaveState(''), isGast ? 4000 : 1500);
+      } finally {
+        savingRef.current = false;
       }
     }, 600);
   };
@@ -533,9 +621,17 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      <Toolbar>
-        <Button onClick={addNote}>+ Notiz</Button>
-        <Button onClick={() => audioUploadRef.current?.click()}>+ Audio</Button>
+      <Toolbar style={isGast ? { flexWrap: 'wrap', gap: 10, padding: 10 } : undefined}>
+        <Button onClick={addNote} style={isGast ? { fontSize: '1rem', padding: '12px 16px', background: '#2563eb', borderColor: '#2563eb' } : undefined}>
+          {isGast ? '📝 Zettel schreiben' : '+ Notiz'}
+        </Button>
+        <Button
+          onClick={() => audioUploadRef.current?.click()}
+          disabled={uploadProgress !== null}
+          style={isGast ? { fontSize: '1rem', padding: '12px 16px', background: '#16a34a', borderColor: '#16a34a' } : undefined}
+        >
+          {isGast ? '🎵 Musik hochladen' : '+ Audio'}
+        </Button>
         <HiddenAudioInput
           ref={audioUploadRef}
           type="file"
@@ -552,17 +648,23 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
             />
           ))}
         </div>
-        <div style={{ marginLeft: 'auto', color: saveState === 'error' ? '#dc3545' : saveState === 'saved' ? '#28a745' : '#888' }}>
-          {saveState === 'saving' && 'Speichern...'}
-          {saveState === 'saved' && 'Gespeichert'}
-          {saveState === 'error' && 'Fehler'}
+        {uploadProgress !== null && (
+          <UploadStatus>⏳ Musik wird hochgeladen … {uploadProgress}%</UploadStatus>
+        )}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ color: saveState === 'error' ? '#dc3545' : saveState === 'saved' ? '#28a745' : '#888', fontWeight: isGast ? 'bold' : undefined }}>
+            {saveState === 'saving' && 'Speichern...'}
+            {saveState === 'saved' && (isGast ? '✓ Gespeichert' : 'Gespeichert')}
+            {saveState === 'error' && (isGast ? 'Nicht gespeichert – bitte Internet prüfen' : 'Fehler')}
+          </span>
+          {toolbarExtra}
         </div>
       </Toolbar>
-      <BoardScroll>
+      <BoardScroll ref={boardScrollRef}>
       <Board style={{ width: boardSize.width, height: boardSize.height }}>
         {notes.map(note => (
           <Rnd
-            key={note.id}
+            key={`${note.id}:${layoutRevRef.current[note.id] || 0}`}
             default={{
               x: note.x || 0,
               y: note.y || 0,
@@ -603,7 +705,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
                 />
                 <NoteRemoveButton
                   onClick={() => removeNote(note.id)}
-                  title="Notiz entfernen"
+                  title={isGast ? 'Zettel löschen' : 'Notiz entfernen'}
                 >✕</NoteRemoveButton>
               </NoteHeader>
               {note.type === 'audio' ? (
@@ -657,7 +759,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
                   className="pinboard-note-content"
                   value={note.text || ''}
                   onChange={(e) => updateNote(note.id, { text: e.target.value })}
-                  placeholder="Text eingeben..."
+                  placeholder={isGast ? 'Hier hineintippen, was die Technik wissen soll …' : 'Text eingeben...'}
                 />
               )}
             </div>

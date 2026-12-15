@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext, useMemo } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SitzungContext } from '../context/SitzungContext';
+import PinnwandLinkBox from './PinnwandLinkBox';
 
 const primary = props => props.theme?.colors?.primary || '#fbbf24';
 
@@ -910,6 +911,7 @@ function ProgrammBearbeiten() {
               </SectionFields>
             </Section>
           </Form>
+          {selected && <PinnwandLinkBox sitzungId={aktiveSitzung} programmpunkt={selected} />}
         </FormScroll>
 
         <ButtonBar>

@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS zettel (
   FOREIGN KEY (sitzungId) REFERENCES sitzungen(id) ON DELETE CASCADE
 );
 
+-- Links für Mitwirkende: geben ohne Login Zugriff auf genau eine Pinnwand
+CREATE TABLE IF NOT EXISTS pinnwand_links (
+  token TEXT PRIMARY KEY,
+  sitzungId TEXT NOT NULL,
+  programmpunktId TEXT NOT NULL UNIQUE,
+  erstellt TEXT NOT NULL,
+  FOREIGN KEY (sitzungId) REFERENCES sitzungen(id) ON DELETE CASCADE,
+  FOREIGN KEY (programmpunktId) REFERENCES programmpunkte(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -323,6 +333,37 @@ function deleteSitzung(sitzungId) {
   return res.changes > 0;
 }
 
+// Links für Mitwirkende
+function getPinnwandLinkForProgrammpunkt(sitzungId, programmpunktId) {
+  return db.prepare('SELECT token, sitzungId, programmpunktId, erstellt FROM pinnwand_links WHERE sitzungId = ? AND programmpunktId = ?')
+    .get(sitzungId, programmpunktId) || null;
+}
+
+function getPinnwandLinksForSitzung(sitzungId) {
+  return db.prepare('SELECT token, sitzungId, programmpunktId, erstellt FROM pinnwand_links WHERE sitzungId = ?').all(sitzungId);
+}
+
+function getPinnwandLinkByToken(token) {
+  return db.prepare('SELECT token, sitzungId, programmpunktId, erstellt FROM pinnwand_links WHERE token = ?').get(token) || null;
+}
+
+// Pro Programmpunkt gibt es höchstens einen Link; ein neuer ersetzt den alten.
+function setPinnwandLink(sitzungId, programmpunktId, token) {
+  const erstellt = new Date().toISOString();
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM pinnwand_links WHERE programmpunktId = ?').run(programmpunktId);
+    db.prepare('INSERT INTO pinnwand_links (token, sitzungId, programmpunktId, erstellt) VALUES (?, ?, ?, ?)')
+      .run(token, sitzungId, programmpunktId, erstellt);
+  });
+  tx();
+  return { token, sitzungId, programmpunktId, erstellt };
+}
+
+function deletePinnwandLink(sitzungId, programmpunktId) {
+  const res = db.prepare('DELETE FROM pinnwand_links WHERE sitzungId = ? AND programmpunktId = ?').run(sitzungId, programmpunktId);
+  return res.changes > 0;
+}
+
 // Password Management
 function setPasswordHash(hash) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
@@ -352,6 +393,11 @@ export {
   deleteSitzung,
   setPasswordHash,
   getPasswordHash,
+  getPinnwandLinkForProgrammpunkt,
+  getPinnwandLinksForSitzung,
+  getPinnwandLinkByToken,
+  setPinnwandLink,
+  deletePinnwandLink,
   db // Export db instance for session store
 };
 

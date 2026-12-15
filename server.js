@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import multer from 'multer';
 import AdmZip from 'adm-zip';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomBytes } from 'crypto';
 import session from 'express-session';
 import SqliteStore from 'better-sqlite3-session-store';
 import bcrypt from 'bcrypt';
@@ -47,10 +47,13 @@ const decodeUploadFileName = (name = '') => {
   return decoded.includes('\uFFFD') ? name : decoded;
 };
 
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.aac', '.m4a', '.wma', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff']);
+
 const audioUploadStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const sitzungId = req.params.id;
-    const punktId = req.params.punktId;
+    // Über einen Mitwirkenden-Link kommen Sitzung und Programmpunkt aus dem Link, nie aus der Anfrage.
+    const sitzungId = req.pinnwandLink?.sitzungId || req.params.id;
+    const punktId = req.pinnwandLink?.programmpunktId || req.params.punktId;
     const relativeDir = toPosixPath(path.join('audio', sitzungId, punktId));
     const absoluteDir = getAbsoluteMediaPath(relativeDir);
     fs.mkdirSync(absoluteDir, { recursive: true });
@@ -66,7 +69,9 @@ const audioUpload = multer({
   storage: audioUploadStorage,
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (!file.mimetype || !file.mimetype.startsWith('audio/')) {
+    // Manche Handys melden bei Audio-Dateien keinen passenden Typ, daher zusätzlich die Endung prüfen.
+    const hasAudioExtension = AUDIO_EXTENSIONS.has(path.extname(file.originalname || '').toLowerCase());
+    if (!(file.mimetype || '').startsWith('audio/') && !hasAudioExtension) {
       cb(new Error('Nur Audio-Dateien sind erlaubt.'));
       return;
     }
@@ -158,6 +163,123 @@ if (buildExists) {
 }
 
 // Persistenter Status in DB (aktive Sitzung wird in Settings-Tabelle gespeichert)
+
+// ---------------------------------------------------------------------------
+// Links für Mitwirkende (Pinnwand ohne Login)
+// Ein Link gibt nur Zugriff auf die Pinnwand genau eines Programmpunkts:
+// Zettel lesen, anlegen, ändern, löschen und Musik hochladen.
+// ---------------------------------------------------------------------------
+const LINK_MAX_NOTES = 200;
+const LINK_MAX_AUDIO_FILES = 60;
+const PINNWAND_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
+
+const requireAuth = (req, res, next) => {
+  if (!req.session?.authenticated) {
+    return res.status(401).json({ error: 'Nicht angemeldet' });
+  }
+  next();
+};
+
+const createPinnwandToken = () => randomBytes(32).toString('base64url');
+
+const resolvePinnwandLink = (req, res, next) => {
+  const token = req.params.token;
+  const link = PINNWAND_TOKEN_PATTERN.test(token || '') ? db.getPinnwandLinkByToken(token) : null;
+  const sitzung = link ? db.getSitzungById(link.sitzungId) : null;
+  const programmpunkt = sitzung?.programmpunkte?.find(p => p.id === link.programmpunktId);
+  if (!programmpunkt) {
+    return res.status(404).json({ error: 'Dieser Link ist ungültig oder wurde gelöscht.' });
+  }
+  req.pinnwandLink = link;
+  req.pinnwandSitzung = sitzung;
+  req.pinnwandProgrammpunkt = programmpunkt;
+  next();
+};
+
+const toPublicPinnwandLink = (link) => link ? {
+  token: link.token,
+  programmpunktId: link.programmpunktId,
+  erstellt: link.erstellt
+} : null;
+
+const clampNumber = (value, min, max, fallback) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+};
+
+const limitText = (value, maxLength) => (typeof value === 'string' ? value.slice(0, maxLength) : '');
+
+const getPunktAudioPrefix = (link) => toPosixPath(path.join('audio', link.sitzungId, link.programmpunktId)) + '/';
+
+const isUploadedPunktAudio = (storagePath, link) => {
+  if (typeof storagePath !== 'string') return false;
+  const normalized = toPosixPath(storagePath);
+  const absolutePath = getAbsoluteMediaPath(normalized);
+  return normalized.startsWith(getPunktAudioPrefix(link))
+    && !normalized.includes('..')
+    && isPathInsideMediaRoot(absolutePath)
+    && fs.existsSync(absolutePath);
+};
+
+// Baut aus den Daten, die über einen Link kommen, einen sauberen Zettel.
+// Unbekannte Felder werden verworfen. Bei bestehenden Audio-Zetteln bleibt
+// die Datei unverändert, neue dürfen nur auf hochgeladene Dateien dieses
+// Programmpunkts zeigen.
+const sanitizeLinkNote = (raw, existing, link) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.slice(0, 40) : '';
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  const type = existing?.type || (raw.type === 'audio' ? 'audio' : 'text');
+  const now = new Date().toISOString();
+  const note = {
+    ...(existing || {}),
+    id,
+    type,
+    title: limitText(raw.title, 200),
+    x: clampNumber(raw.x, 0, 20000, 20),
+    y: clampNumber(raw.y, 0, 20000, 20),
+    width: clampNumber(raw.width, 100, 2000, 200),
+    height: clampNumber(raw.height, 80, 2000, 140),
+    color: /^#[0-9a-fA-F]{6}$/.test(raw.color || '') ? raw.color : (existing?.color || '#fbbf24'),
+    zIndex: clampNumber(raw.zIndex, 1, 100000, 1),
+    createdAt: existing?.createdAt || limitText(raw.createdAt, 40) || now,
+    updatedAt: limitText(raw.updatedAt, 40) || now
+  };
+  if (type === 'text') {
+    note.text = limitText(raw.text, 5000);
+    return note;
+  }
+  if (existing) return note;
+  if (!isUploadedPunktAudio(raw.audioStoragePath, link)) return null;
+  const storagePath = toPosixPath(raw.audioStoragePath);
+  note.audioStoragePath = storagePath;
+  note.audioUrl = `/media/${storagePath}`;
+  note.audioName = limitText(raw.audioName, 200);
+  note.audioMimeType = limitText(raw.audioMimeType, 100);
+  if (Array.isArray(raw.waveformBars)) {
+    note.waveformBars = raw.waveformBars.slice(0, 64).map(v => clampNumber(v, 0, 100, 20));
+  }
+  return note;
+};
+
+const deleteMediaFile = (storagePath) => {
+  if (!storagePath) return;
+  const absolutePath = getAbsoluteMediaPath(storagePath);
+  if (isPathInsideMediaRoot(absolutePath) && fs.existsSync(absolutePath)) {
+    fs.unlinkSync(absolutePath);
+  }
+};
+
+// Zettel, die ein Bearbeiter beim Speichern noch nie gesehen hat (z.B. weil
+// sie gerade erst über einen Link dazukamen), dürfen nicht verloren gehen.
+const keepUnseenNotes = (existingNotes, nextNotes, seenIds) => {
+  if (!Array.isArray(seenIds)) return nextNotes;
+  const seen = new Set(seenIds.filter(id => typeof id === 'string'));
+  const nextIds = new Set(nextNotes.map(n => n?.id));
+  const unseen = existingNotes.filter(n => n && !nextIds.has(n.id) && !seen.has(n.id));
+  return [...nextNotes, ...unseen];
+};
 
 // Programmpunkt-Typen
 const TYPEN = {
@@ -353,7 +475,13 @@ app.put('/api/sitzung/:id/programmpunkt/:punktId', (req, res) => {
   if (!sitzung) {
     return res.status(404).json({ error: 'Sitzung nicht gefunden' });
   }
-  const updated = db.updateProgrammpunkt(req.params.id, req.params.punktId, req.body);
+  const updates = { ...req.body };
+  delete updates.pinboardSeenIds;
+  if (Array.isArray(updates.pinboardNotes)) {
+    const existingPunkt = getProgrammpunktIdMap(sitzung).get(req.params.punktId);
+    updates.pinboardNotes = keepUnseenNotes(existingPunkt?.pinboardNotes || [], updates.pinboardNotes, req.body.pinboardSeenIds);
+  }
+  const updated = db.updateProgrammpunkt(req.params.id, req.params.punktId, updates);
   if (!updated) {
     return res.status(404).json({ error: 'Programmpunkt nicht gefunden' });
   }
@@ -495,6 +623,109 @@ app.delete('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', (req, res) 
   }
 
   res.json({ success: true });
+});
+
+// Links für Mitwirkende verwalten (nur mit Admin-Login)
+app.get('/api/sitzung/:id/pinnwand-links', requireAuth, (req, res) => {
+  res.json(db.getPinnwandLinksForSitzung(req.params.id).map(toPublicPinnwandLink));
+});
+
+app.get('/api/sitzung/:id/programmpunkt/:punktId/pinnwand-link', requireAuth, (req, res) => {
+  res.json({ link: toPublicPinnwandLink(db.getPinnwandLinkForProgrammpunkt(req.params.id, req.params.punktId)) });
+});
+
+app.post('/api/sitzung/:id/programmpunkt/:punktId/pinnwand-link', requireAuth, (req, res) => {
+  const sitzung = db.getSitzungById(req.params.id);
+  if (!sitzung || !getProgrammpunktIdMap(sitzung).has(req.params.punktId)) {
+    return res.status(404).json({ error: 'Programmpunkt nicht gefunden' });
+  }
+  const link = db.setPinnwandLink(req.params.id, req.params.punktId, createPinnwandToken());
+  res.json({ link: toPublicPinnwandLink(link) });
+});
+
+app.delete('/api/sitzung/:id/programmpunkt/:punktId/pinnwand-link', requireAuth, (req, res) => {
+  db.deletePinnwandLink(req.params.id, req.params.punktId);
+  res.json({ success: true });
+});
+
+// Pinnwand über einen Mitwirkenden-Link (ohne Login)
+const toGastPinnwand = (sitzung, punkt) => ({
+  sitzungName: sitzung.name,
+  programmpunkt: {
+    id: punkt.id,
+    name: punkt.name,
+    typ: punkt.typ,
+    nummer: punkt.nummer,
+    pinboardNotes: Array.isArray(punkt.pinboardNotes) ? punkt.pinboardNotes : []
+  }
+});
+
+app.get('/api/pinnwand/:token', resolvePinnwandLink, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(toGastPinnwand(req.pinnwandSitzung, req.pinnwandProgrammpunkt));
+});
+
+app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, (req, res) => {
+  const { pinboardNotes, pinboardSeenIds } = req.body || {};
+  if (!Array.isArray(pinboardNotes)) {
+    return res.status(400).json({ error: 'Zettel fehlen' });
+  }
+  const link = req.pinnwandLink;
+  const existing = Array.isArray(req.pinnwandProgrammpunkt.pinboardNotes) ? req.pinnwandProgrammpunkt.pinboardNotes : [];
+  const existingById = new Map(existing.filter(Boolean).map(n => [n.id, n]));
+
+  const usedIds = new Set();
+  const sanitized = [];
+  for (const raw of pinboardNotes) {
+    if (sanitized.length >= LINK_MAX_NOTES) break;
+    if (!raw || usedIds.has(raw.id)) continue;
+    const note = sanitizeLinkNote(raw, existingById.get(raw.id), link);
+    if (note) {
+      usedIds.add(note.id);
+      sanitized.push(note);
+    }
+  }
+  const nextNotes = keepUnseenNotes(existing, sanitized, pinboardSeenIds);
+
+  // Audio-Dateien gelöschter Zettel mit entfernen (nur aus diesem Programmpunkt).
+  const keptAudio = new Set(nextNotes.map(n => n?.audioStoragePath).filter(Boolean));
+  existing
+    .filter(n => n?.type === 'audio' && n.audioStoragePath && !keptAudio.has(n.audioStoragePath))
+    .map(n => toPosixPath(n.audioStoragePath))
+    .filter(storagePath => storagePath.startsWith(getPunktAudioPrefix(link)))
+    .forEach(deleteMediaFile);
+
+  db.updateProgrammpunkt(link.sitzungId, link.programmpunktId, { pinboardNotes: nextNotes });
+  io.emit('programmpunktAktualisiert', {
+    sitzungId: link.sitzungId,
+    programmpunkt: { id: link.programmpunktId, pinboardNotes: nextNotes }
+  });
+  res.json({ success: true, pinboardNotes: nextNotes });
+});
+
+const limitLinkAudioFiles = (req, res, next) => {
+  const dir = getAbsoluteMediaPath(path.join('audio', req.pinnwandLink.sitzungId, req.pinnwandLink.programmpunktId));
+  const count = fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
+  if (count >= LINK_MAX_AUDIO_FILES) {
+    return res.status(429).json({ error: 'Es wurden schon zu viele Audio-Dateien hochgeladen. Bitte melde dich bei der Technik.' });
+  }
+  next();
+};
+
+app.post('/api/pinnwand/:token/audio', resolvePinnwandLink, limitLinkAudioFiles, audioUpload.single('audio'), (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: 'Keine Audio-Datei hochgeladen' });
+  }
+  const link = req.pinnwandLink;
+  const audioStoragePath = toPosixPath(path.join('audio', link.sitzungId, link.programmpunktId, req.file.filename));
+  res.json({
+    success: true,
+    audioStoragePath,
+    audioUrl: `/media/${audioStoragePath}`,
+    audioName: decodeUploadFileName(req.file.originalname),
+    audioMimeType: req.file.mimetype,
+    audioSize: req.file.size
+  });
 });
 
 app.get('/api/sitzung/:id/export', (req, res) => {
