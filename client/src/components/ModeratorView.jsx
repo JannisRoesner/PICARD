@@ -170,9 +170,16 @@ const NotizenHint = styled.div`
 const ProgramList = styled.div`
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
   min-height: 0;
   -webkit-overflow-scrolling: touch;
+`;
+
+/* So breit wie der längste Eintrag (mindestens Panelbreite), damit alle
+   Einträge gleich breit sind und gemeinsam quer scrollen. */
+const ProgramListInner = styled.div`
+  width: max-content;
+  min-width: 100%;
 `;
 
 const ProgramItem = styled.div`
@@ -185,7 +192,9 @@ const ProgramItem = styled.div`
   font-size: 1.1rem;
   font-weight: ${props => props.active ? 'bold' : 'normal'};
   color: ${props => props.active ? '#181818' : '#fff'};
-  overflow-wrap: anywhere;
+  /* Kein Umbruch: lange Namen per Querscroll lesen. Die Liste macht alle
+     Einträge so breit wie den längsten, damit der Hintergrund den Text abdeckt. */
+  white-space: nowrap;
   line-height: 1.3;
   min-height: 44px;
   box-sizing: border-box;
@@ -683,6 +692,7 @@ function ModeratorView() {
       <ProgramPanel>
         <PanelTitle>Programmablauf</PanelTitle>
         <ProgramList>
+          <ProgramListInner>
           {sitzung.programmpunkte.map((programmpunkt) => (
             <ProgramItem
               key={programmpunkt.id}
@@ -692,6 +702,7 @@ function ModeratorView() {
               {programmpunkt.nummer} {programmpunkt.typ} {programmpunkt.name}
             </ProgramItem>
           ))}
+        </ProgramListInner>
         </ProgramList>
       </ProgramPanel>
 
