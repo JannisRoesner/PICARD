@@ -538,6 +538,135 @@ app.get('/api/sitzung/:id/export', (req, res) => {
   res.send(zipBuffer);
 });
 
+
+// Notfall-Export: menschenlesbares ZIP (ein Ordner pro Programmpunkt mit Audio + Pinnwand-Texten),
+// gedacht als Rückfallebene, falls die Anwendung während der Sitzung ausfällt.
+const toSafeFileName = (value = '', fallback = 'Unbenannt') => {
+  const cleaned = String(value)
+    .normalize('NFC')
+    .replace(/\s*:\s*/g, ' - ')
+    .replace(/[/\\]/g, '-')
+    .replace(/[<>"|?*\u0000-\u001F]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '')
+    .slice(0, 80)
+    .trim();
+  if (!cleaned) return fallback;
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(cleaned) ? `_${cleaned}` : cleaned;
+};
+
+const makeUniqueName = (usedNames, name) => {
+  const ext = path.extname(name);
+  const base = ext ? name.slice(0, -ext.length) : name;
+  let candidate = name;
+  let counter = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    candidate = `${base} (${counter})${ext}`;
+    counter += 1;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+};
+
+const formatDauer = (sekunden) => {
+  const total = Number(sekunden) || 0;
+  if (total <= 0) return '';
+  const min = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${min}:${String(sec).padStart(2, '0')} min`;
+};
+
+app.get('/api/sitzung/:id/notfall-export', (req, res) => {
+  if (!req.session.authenticated) {
+    return res.status(401).json({ error: 'Nicht angemeldet' });
+  }
+
+  const sitzung = db.getSitzungById(req.params.id);
+  if (!sitzung) {
+    return res.status(404).json({ error: 'Sitzung nicht gefunden' });
+  }
+
+  const punkte = [...(sitzung.programmpunkte || [])].sort((a, b) => (a.nummer || 0) - (b.nummer || 0));
+  const padWidth = Math.max(2, String(punkte.reduce((max, p) => Math.max(max, p.nummer || 0), punkte.length)).length);
+  const zip = new AdmZip();
+  const usedFolderNames = new Set();
+  const uebersicht = [];
+  const fehlendeAudios = [];
+
+  punkte.forEach((punkt, index) => {
+    const nummer = String(punkt.nummer || index + 1).padStart(padWidth, '0');
+    const folderName = makeUniqueName(usedFolderNames, `${nummer} ${toSafeFileName(punkt.name, 'Programmpunkt')}`);
+    const notes = Array.isArray(punkt.pinboardNotes) ? punkt.pinboardNotes : [];
+    const usedFileNames = new Set(['pinnwand.txt']);
+    const textBlocks = [];
+    const audioZeilen = [];
+
+    notes.forEach((note) => {
+      if (note?.type === 'audio') {
+        const storagePath = getAudioStoragePathFromNote(note);
+        const absoluteSource = storagePath ? getAbsoluteMediaPath(storagePath) : null;
+        const titel = (note.title || note.audioName || 'Audio').trim();
+        if (!absoluteSource || !isPathInsideMediaRoot(absoluteSource) || !fs.existsSync(absoluteSource)) {
+          fehlendeAudios.push(`${folderName}: ${titel}`);
+          audioZeilen.push(`- ${titel} (Datei fehlt auf dem Server!)`);
+          return;
+        }
+        const ext = path.extname(note.audioName || '') || path.extname(absoluteSource);
+        const baseName = toSafeFileName(path.basename(note.audioName || titel, path.extname(note.audioName || '')), 'Audio');
+        const fileName = makeUniqueName(usedFileNames, `${baseName}${ext}`);
+        zip.addFile(`${folderName}/${fileName}`, fs.readFileSync(absoluteSource));
+        audioZeilen.push(titel && titel !== note.audioName ? `- ${titel}  ->  ${fileName}` : `- ${fileName}`);
+        return;
+      }
+
+      const titel = (note?.title || '').trim();
+      const text = (note?.text || '').trim();
+      if (!titel && !text) return;
+      textBlocks.push([titel ? `### ${titel}` : '### (ohne Titel)', text].filter(Boolean).join('\n'));
+    });
+
+    const kopf = [
+      `${nummer} ${punkt.name || ''}`.trim(),
+      `Typ: ${punkt.typ || '-'}${formatDauer(punkt.dauer) ? ` | Dauer: ${formatDauer(punkt.dauer)}` : ''}`,
+      ''
+    ];
+    const pinnwand = [
+      ...kopf,
+      '== Pinnwand-Notizen ==',
+      '',
+      textBlocks.length ? textBlocks.join('\n\n') : '(keine Notizen)',
+      '',
+      '== Audiodateien ==',
+      '',
+      audioZeilen.length ? audioZeilen.join('\n') : '(keine)',
+      ''
+    ].join('\n').replace(/\r?\n/g, '\r\n');
+
+    zip.addFile(`${folderName}/Pinnwand.txt`, Buffer.from(`\uFEFF${pinnwand}`, 'utf8'));
+    uebersicht.push(`${folderName}${audioZeilen.length ? `  [${audioZeilen.length} Audio]` : ''}${textBlocks.length ? `  [${textBlocks.length} Notiz${textBlocks.length === 1 ? '' : 'en'}]` : ''}`);
+  });
+
+  const programm = [
+    `Notfall-Export: ${sitzung.name || 'Sitzung'}`,
+    `Erstellt: ${new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })}`,
+    '',
+    'Programmablauf:',
+    '',
+    ...(uebersicht.length ? uebersicht : ['(keine Programmpunkte)']),
+    ...(fehlendeAudios.length ? ['', 'ACHTUNG, diese Audiodateien fehlen auf dem Server:', ...fehlendeAudios.map((z) => `- ${z}`)] : []),
+    ''
+  ].join('\r\n');
+  zip.addFile('Programm.txt', Buffer.from(`\uFEFF${programm}`, 'utf8'));
+
+  const zipBuffer = zip.toBuffer();
+  const datum = new Date().toISOString().split('T')[0];
+  const fileName = `Notfall_${toSafeFileName(sitzung.name, 'Sitzung')}_${datum}.zip`;
+  const asciiFallback = fileName.normalize('NFD').replace(/[^\x20-\x7E]/g, '').replace(/["\\]/g, '_');
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  res.send(zipBuffer);
+});
 app.post('/api/sitzung/import-zip', zipUpload.single('archive'), (req, res) => {
   if (!req.file?.buffer) {
     return res.status(400).json({ error: 'Keine ZIP-Datei hochgeladen' });
