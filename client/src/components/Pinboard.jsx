@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
+import { getOfflineAudioUrl, subscribeOfflineAudio } from '../utils/offlineAudio';
 import { Rnd } from 'react-rnd';
 
 const Board = styled.div`
@@ -198,6 +199,31 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   const saveTimer = useRef(null);
   const audioUploadRef = useRef(null);
   const audioElementRefs = useRef({});
+  const [offlineSources, setOfflineSources] = useState({});
+  const [offlineVersion, setOfflineVersion] = useState(0);
+
+  useEffect(() => subscribeOfflineAudio(() => setOfflineVersion(v => v + 1)), []);
+
+  // Gecachte Audio-Dateien lokal abspielen, damit die Musik ohne Netz weiterläuft.
+  // Ein angespielter Titel wird erst nach dem Ende umgeschaltet, um die Wiedergabe nicht zu unterbrechen.
+  useEffect(() => {
+    let cancelled = false;
+    const audioNotes = notes.filter(note => note.type === 'audio' && note.audioUrl);
+    Promise.all(audioNotes.map(async note => [note.id, await getOfflineAudioUrl(note.audioUrl)]))
+      .then(entries => {
+        if (cancelled) return;
+        setOfflineSources(prev => {
+          const next = {};
+          entries.forEach(([noteId, offlineUrl]) => {
+            const element = audioElementRefs.current[noteId];
+            const inUse = element && !element.ended && (!element.paused || element.currentTime > 0);
+            next[noteId] = inUse && prev[noteId] !== offlineUrl ? prev[noteId] : offlineUrl;
+          });
+          return next;
+        });
+      });
+    return () => { cancelled = true; };
+  }, [notes, offlineVersion]);
 
   useEffect(() => {
     setNotes(Array.isArray(programmpunkt?.pinboardNotes) ? programmpunkt.pinboardNotes : []);
@@ -399,6 +425,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
   };
 
   const handleAudioEnded = (noteId) => {
+    setOfflineVersion(v => v + 1);
     setAudioUi(prev => ({
       ...prev,
       [noteId]: {
@@ -559,7 +586,7 @@ export default function Pinboard({ sitzungId, programmpunkt, onSaved }) {
                         audioElementRefs.current[note.id] = element;
                       }
                     }}
-                    src={note.audioUrl || note.audioSrc}
+                    src={offlineSources[note.id] || note.audioUrl || note.audioSrc}
                     preload="metadata"
                     onLoadedMetadata={() => handleAudioLoadedMetadata(note.id)}
                     onTimeUpdate={() => handleAudioTimeUpdate(note.id)}

@@ -7,6 +7,14 @@ import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
 import Pinboard from './Pinboard';
 import {
+  collectSitzungAudioUrls,
+  getOfflineStatus,
+  syncSitzungAudio,
+  clearSitzungAudio,
+  isAutoSyncEnabled,
+  setAutoSyncEnabled
+} from '../utils/offlineAudio';
+import {
   getZettelIcon,
   getZettelTypeLabel,
   getPriorityIcon,
@@ -145,6 +153,45 @@ const PanelTitle = styled.h3`
   font-size: 1.2rem;
   border-bottom: 1px solid #333;
   padding-bottom: 8px;
+`;
+
+const OfflineBox = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -6px 0 12px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid ${props => (props.$complete ? '#2f7d4a' : '#444')};
+  background: ${props => (props.$complete ? 'rgba(34, 197, 94, 0.12)' : '#1f1f1f')};
+  color: #ddd;
+  font-size: 0.85rem;
+`;
+
+const OfflineText = styled.span`
+  flex: 1;
+  min-width: 140px;
+`;
+
+const OfflineButton = styled.button`
+  background: #2d2d2d;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: bold;
+
+  &:hover:not(:disabled) {
+    background: #3a3a3a;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 `;
 
 const ProgramList = styled.div`
@@ -359,6 +406,63 @@ function TechnikView() {
   // Entfernt: Save-Status/Timeout für Audio-/Licht-Autosaves
   // Stabilisierte Sitzungs-ID für Autosaves, um transienten Null-Zustand zu vermeiden
   const [stableSitzungId, setStableSitzungId] = useState(null);
+  const [offlineStatus, setOfflineStatus] = useState({ cached: 0, total: 0 });
+  const [offlineSyncing, setOfflineSyncing] = useState(false);
+  const [offlineError, setOfflineError] = useState('');
+  const [offlineAuto, setOfflineAuto] = useState(false);
+  const offlineSyncingRef = useRef(false);
+
+  useEffect(() => {
+    setOfflineAuto(aktiveSitzung ? isAutoSyncEnabled(aktiveSitzung) : false);
+  }, [aktiveSitzung]);
+
+  const runOfflineSync = async () => {
+    if (!sitzung || offlineSyncingRef.current) return;
+    offlineSyncingRef.current = true;
+    setOfflineSyncing(true);
+    setOfflineError('');
+    try {
+      const result = await syncSitzungAudio(sitzung.id, collectSitzungAudioUrls(sitzung), setOfflineStatus);
+      setOfflineStatus({ cached: result.cached, total: result.total });
+      if (result.failed.length > 0) {
+        setOfflineError(`${result.failed.length} Datei(en) konnten nicht geladen werden.`);
+      }
+    } catch (error) {
+      setOfflineError(error.message || 'Offline-Speichern fehlgeschlagen.');
+    } finally {
+      offlineSyncingRef.current = false;
+      setOfflineSyncing(false);
+    }
+  };
+
+  // Status prüfen und neue Titel automatisch nachladen, wenn Offline-Musik aktiviert ist
+  useEffect(() => {
+    if (!sitzung) return;
+    let cancelled = false;
+    const urls = collectSitzungAudioUrls(sitzung);
+    getOfflineStatus(sitzung.id, urls).then((status) => {
+      if (cancelled) return;
+      setOfflineStatus(status);
+      if (offlineAuto && status.cached < status.total && navigator.onLine !== false) {
+        runOfflineSync();
+      }
+    });
+    return () => { cancelled = true; };
+  }, [sitzung, offlineAuto]);
+
+  const handleOfflineEnable = () => {
+    setAutoSyncEnabled(sitzung.id, true);
+    setOfflineAuto(true);
+    runOfflineSync();
+  };
+
+  const handleOfflineDisable = async () => {
+    setAutoSyncEnabled(sitzung.id, false);
+    setOfflineAuto(false);
+    setOfflineError('');
+    await clearSitzungAudio(sitzung.id);
+    setOfflineStatus({ cached: 0, total: collectSitzungAudioUrls(sitzung).length });
+  };
 
   useEffect(() => {
     if (aktiveSitzung) {
@@ -571,6 +675,36 @@ function TechnikView() {
       {/* Programmablauf (Links) */}
       <ProgramPanel>
         <PanelTitle>Programmablauf</PanelTitle>
+        {offlineStatus.total > 0 && (
+          <OfflineBox $complete={offlineAuto && offlineStatus.cached === offlineStatus.total}>
+            <OfflineText>
+              {offlineSyncing
+                ? `⬇️ Lade Musik… ${offlineStatus.cached}/${offlineStatus.total}`
+                : offlineAuto
+                  ? (offlineStatus.cached === offlineStatus.total
+                    ? `✅ Musik offline verfügbar (${offlineStatus.total})`
+                    : `⚠️ Offline: ${offlineStatus.cached}/${offlineStatus.total} Titel`)
+                  : `🎵 ${offlineStatus.total} Titel nur online`}
+              {offlineError && <div style={{ color: '#f87171' }}>{offlineError}</div>}
+            </OfflineText>
+            {!offlineAuto ? (
+              <OfflineButton onClick={handleOfflineEnable} disabled={offlineSyncing}>
+                Musik offline bereithalten
+              </OfflineButton>
+            ) : (
+              <>
+                {offlineStatus.cached < offlineStatus.total && (
+                  <OfflineButton onClick={runOfflineSync} disabled={offlineSyncing}>
+                    Erneut laden
+                  </OfflineButton>
+                )}
+                <OfflineButton onClick={handleOfflineDisable} disabled={offlineSyncing} title="Offline gespeicherte Musik dieser Sitzung löschen">
+                  Entfernen
+                </OfflineButton>
+              </>
+            )}
+          </OfflineBox>
+        )}
         <ProgramList>
           {sitzung.programmpunkte.map((programmpunkt) => (
             <ProgramItem
