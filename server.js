@@ -70,7 +70,7 @@ const audioUploadStorage = multer.diskStorage({
 
 const audioUpload = multer({
   storage: audioUploadStorage,
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 100 * 1024 * 1024 }, // 100 MB pro Audio-Datei (auch im Client in Pinboard.jsx)
   fileFilter: (req, file, cb) => {
     // Manche Handys melden bei Audio-Dateien keinen passenden Typ, daher zusätzlich die Endung prüfen.
     const hasAudioExtension = AUDIO_EXTENSIONS.has(path.extname(file.originalname || '').toLowerCase());

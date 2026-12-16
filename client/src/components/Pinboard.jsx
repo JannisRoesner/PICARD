@@ -29,6 +29,10 @@ const Board = styled.div`
   min-height: 100%;
 `;
 
+// Muss zur Grenze im Server (audioUpload in server.js) passen.
+const MAX_AUDIO_FILE_MB = 100;
+const TOO_BIG_MESSAGE = `Die Datei ist zu groß (höchstens ${MAX_AUDIO_FILE_MB} MB). Bitte eine kleinere Datei wählen, z.B. als MP3.`;
+
 const BOARD_GROW_MARGIN = 240;
 const NOTE_MIN_SIZE = { text: { width: 140, height: 100 }, audio: { width: 240, height: 220 } };
 const getNoteMinSize = (note) => NOTE_MIN_SIZE[note.type === 'audio' ? 'audio' : 'text'];
@@ -439,6 +443,13 @@ export default function Pinboard({
       return;
     }
 
+    // Schon vor dem Hochladen prüfen, damit niemand minutenlang auf einen Fehler wartet.
+    if (file.size > MAX_AUDIO_FILE_MB * 1024 * 1024) {
+      alert(TOO_BIG_MESSAGE);
+      event.target.value = '';
+      return;
+    }
+
     if (!sitzungId || !programmpunkt?.id) {
       alert('Bitte zuerst einen Programmpunkt auswählen.');
       event.target.value = '';
@@ -464,7 +475,7 @@ export default function Pinboard({
       const status = error?.response?.status;
       const serverMessage = error?.response?.data?.error;
       if (status === 413) {
-        alert('Die Datei ist zu groß (höchstens 50 MB). Bitte eine kleinere Datei wählen, z.B. als MP3.');
+        alert(TOO_BIG_MESSAGE);
       } else if (serverMessage) {
         alert(`Die Musik konnte nicht hochgeladen werden: ${serverMessage}`);
       } else {
