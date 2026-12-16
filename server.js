@@ -152,13 +152,16 @@ const PUBLIC_API_ROUTES = [
   { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio))?$/ }
 ];
 
-const isPublicApiRequest = (req) => {
+// Express vergleicht Routen ohne Groß-/Kleinschreibung (/API/... trifft /api/...),
+// daher hier ebenfalls in Kleinbuchstaben prüfen.
+const isPublicApiRequest = (req, apiPath) => {
   const method = req.method === 'HEAD' ? 'GET' : req.method;
-  return PUBLIC_API_ROUTES.some(route => route.methods.includes(method) && route.pattern.test(req.path));
+  return PUBLIC_API_ROUTES.some(route => route.methods.includes(method) && route.pattern.test(apiPath));
 };
 
 app.use((req, res, next) => {
-  if (!req.path.startsWith('/api/') || req.session?.authenticated || isPublicApiRequest(req)) {
+  const apiPath = req.path.toLowerCase();
+  if (!apiPath.startsWith('/api/') || req.session?.authenticated || isPublicApiRequest(req, apiPath)) {
     return next();
   }
   res.status(401).json({ error: 'Nicht angemeldet' });
