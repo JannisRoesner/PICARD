@@ -475,7 +475,7 @@ const buildSteps = (name) => [
       <>
         <p>Tippe auf <strong style={{ color: '#4ade80' }}>„Musik hochladen“</strong> und wähle die Datei auf deinem Handy oder Computer aus.</p>
         <ul>
-          <li>Am besten MP3 oder WAV, höchstens 50 MB.</li>
+          <li>Am besten MP3 oder WAV, höchstens 100 MB.</li>
           <li>Warte, bis die Prozent-Anzeige fertig ist. Dann erscheint ein Zettel mit dem Lied.</li>
           <li>Mit <strong>▶ Play</strong> prüfst du, ob es die richtige Datei ist.</li>
           <li>Mehrere Lieder? Einfach nacheinander hochladen und die Reihenfolge in den Titel schreiben, z.B. „1 – Einmarsch“.</li>
