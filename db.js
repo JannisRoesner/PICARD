@@ -364,6 +364,17 @@ function deletePinnwandLink(sitzungId, programmpunktId) {
   return res.changes > 0;
 }
 
+// Allgemeine Einstellungen
+function getSetting(key) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? row.value : null;
+}
+
+function setSetting(key, value) {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, value);
+}
+
 // Password Management
 function setPasswordHash(hash) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
@@ -393,6 +404,8 @@ export {
   deleteSitzung,
   setPasswordHash,
   getPasswordHash,
+  getSetting,
+  setSetting,
   getPinnwandLinkForProgrammpunkt,
   getPinnwandLinksForSitzung,
   getPinnwandLinkByToken,
