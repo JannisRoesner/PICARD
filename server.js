@@ -108,8 +108,20 @@ app.use('/media', express.static(mediaRoot, {
 }));
 
 // Session Store
+// Ohne festes SESSION_SECRET wird ein Schlüssel einmalig erzeugt und gespeichert,
+// damit ein Neustart des Servers nicht alle abmeldet.
+const getSessionSecret = () => {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  let secret = db.getSetting('sessionSecret');
+  if (!secret) {
+    secret = randomBytes(32).toString('hex');
+    db.setSetting('sessionSecret', secret);
+  }
+  return secret;
+};
+
 const SessionStore = SqliteStore(session);
-app.use(session({
+const sessionMiddleware = session({
   store: new SessionStore({
     client: db.db,
     expired: {
@@ -117,15 +129,51 @@ app.use(session({
       intervalMs: 900000 // Clean expired sessions every 15 minutes
     }
   }),
-  secret: process.env.SESSION_SECRET || 'picard-session-secret-' + randomUUID(),
+  secret: getSessionSecret(),
   resave: false,
   saveUninitialized: false,
+  // Jede Nutzung verlängert die Anmeldung, man bleibt also angemeldet, solange man die App benutzt.
+  rolling: true,
   cookie: {
     httpOnly: true,
-    maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
+    maxAge: 1000 * 60 * 60 * 24 * 30, // 30 Tage nach der letzten Nutzung
     sameSite: 'lax'
   }
-}));
+});
+app.use(sessionMiddleware);
+io.engine.use(sessionMiddleware);
+
+// Login-Pflicht für die API. Grundsätzlich braucht jede Anfrage den Admin-Login.
+// Ausnahmen sind nur, was die Ansichten ohne Passwort (Kulissen, Elferrat,
+// Programmansicht, Sitzungsablauf) brauchen, sowie Login und Pinnwand-Links,
+// die über ihren eigenen Schlüssel abgesichert sind.
+const PUBLIC_API_ROUTES = [
+  { methods: ['GET'], pattern: /^\/api\/typen$/ },
+  { methods: ['GET'], pattern: /^\/api\/sitzungen$/ },
+  { methods: ['GET'], pattern: /^\/api\/aktive-sitzung$/ },
+  { methods: ['GET'], pattern: /^\/api\/sitzung\/[^/]+$/ },
+  { methods: ['GET'], pattern: /^\/api\/sitzung\/[^/]+\/aktiv$/ },
+  // Zettel/Chat zwischen Elferrat, Kulisse, Moderation und Technik
+  { methods: ['GET', 'POST'], pattern: /^\/api\/sitzung\/[^/]+\/zettel$/ },
+  { methods: ['DELETE'], pattern: /^\/api\/sitzung\/[^/]+\/zettel\/[^/]+$/ },
+  { methods: ['GET', 'POST'], pattern: /^\/api\/auth\// },
+  { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio))?$/ }
+];
+
+// Express vergleicht Routen ohne Groß-/Kleinschreibung (/API/... trifft /api/...),
+// daher hier ebenfalls in Kleinbuchstaben prüfen.
+const isPublicApiRequest = (req, apiPath) => {
+  const method = req.method === 'HEAD' ? 'GET' : req.method;
+  return PUBLIC_API_ROUTES.some(route => route.methods.includes(method) && route.pattern.test(apiPath));
+};
+
+app.use((req, res, next) => {
+  const apiPath = req.path.toLowerCase();
+  if (!apiPath.startsWith('/api/') || req.session?.authenticated || isPublicApiRequest(req, apiPath)) {
+    return next();
+  }
+  res.status(401).json({ error: 'Nicht angemeldet' });
+});
 
 // Initialize password if not set
 (async () => {
@@ -391,7 +439,7 @@ app.get('/api/sitzungen', (req, res) => {
       abmoderation: p.abmoderation,
       notizen: p.notizen,
       dauer: p.dauer || 0,
-      pinboardNotes: Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
+      pinboardNotes: req.session?.authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
       buehne: p.buehne,
       erstellt: p.erstellt,
       nummer: p.nummer
@@ -436,7 +484,7 @@ app.get('/api/sitzung/:id', (req, res) => {
         abmoderation: p.abmoderation,
         notizen: p.notizen,
         dauer: p.dauer || 0,
-        pinboardNotes: Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
+        pinboardNotes: req.session?.authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
         buehne: p.buehne,
         erstellt: p.erstellt,
         nummer: p.nummer
@@ -1045,20 +1093,30 @@ io.on('connection', (socket) => {
   });
 
   // Timer-Events
-  socket.on('timerStart', (data) => {
+  // Den Timer steuert nur die Moderation, also nur mit Admin-Login.
+  // Die Sitzung wird pro Ereignis neu geladen, damit ein Logout sofort greift.
+  const whenAdmin = (handler) => (...args) => {
+    const sess = socket.request.session;
+    if (!sess?.authenticated) return;
+    sess.reload((err) => {
+      if (!err && sess.authenticated) handler(...args);
+    });
+  };
+
+  socket.on('timerStart', whenAdmin((data = {}) => {
     socket.broadcast.emit('timerUpdate', {
       type: 'timerStart',
       duration: data.duration,
       programmpunkt: data.programmpunkt,
       remainingTime: data.remainingTime
     });
-  });
+  }));
 
-  socket.on('timerStop', () => {
+  socket.on('timerStop', whenAdmin(() => {
     socket.broadcast.emit('timerUpdate', {
       type: 'timerStop'
     });
-  });
+  }));
 });
 
 app.use((error, req, res, next) => {

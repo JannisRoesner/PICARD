@@ -4,6 +4,7 @@ import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
+import { useAuth } from '../context/AuthContext';
 import ZettelSystem from './ZettelSystem';
 
 const Container = styled.div`
@@ -319,6 +320,7 @@ function Sitzungsablauf() {
   const { aktiveSitzung } = useContext(SitzungContext);
   const socket = useContext(SocketContext);
   const { activeProgrammpunkt } = useTimer();
+  const { authenticated } = useAuth();
 
   useEffect(() => {
     if (aktiveSitzung) {
@@ -487,11 +489,14 @@ function Sitzungsablauf() {
               <ProgramType isActive={activeProgrammpunkt?.id === programmpunkt.id}>{programmpunkt.typ}</ProgramType>
               <ProgramDuration isActive={activeProgrammpunkt?.id === programmpunkt.id}>{formatDuration(programmpunkt.dauer)}</ProgramDuration>
             </ProgramContent>
-            <AddButton 
-              onClick={() => handleAddProgrammpunkt(sitzung.programmpunkte.indexOf(programmpunkt))}
-            >
-              +
-            </AddButton>
+            {/* Programmpunkte einfügen geht nur mit Admin-Login. */}
+            {authenticated && (
+              <AddButton 
+                onClick={() => handleAddProgrammpunkt(sitzung.programmpunkte.indexOf(programmpunkt))}
+              >
+                +
+              </AddButton>
+            )}
           </ProgramItem>
         ))}
       </ProgramList>
