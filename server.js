@@ -60,8 +60,11 @@ const audioUploadStorage = multer.diskStorage({
     cb(null, absoluteDir);
   },
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').slice(0, 10);
-    cb(null, `${randomUUID()}${ext}`);
+    // Nur bekannte Audio-Endungen übernehmen. Sonst ließe sich z.B. eine .html- oder
+    // .svg-Datei mit gefälschtem Audio-Typ hochladen, die unter /media als Webseite
+    // auf derselben Domain ausgeliefert würde.
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    cb(null, `${randomUUID()}${AUDIO_EXTENSIONS.has(ext) ? ext : ''}`);
   }
 });
 
@@ -97,7 +100,12 @@ const io = new SocketIOServer(server, {
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: false, limit: '50mb' }));
-app.use('/media', express.static(mediaRoot));
+app.use('/media', express.static(mediaRoot, {
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; media-src 'self'; sandbox");
+  }
+}));
 
 // Session Store
 const SessionStore = SqliteStore(session);
