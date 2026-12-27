@@ -121,7 +121,7 @@ function DruckenView() {
     
     try {
       setLoading(true);
-      const response = await fetch(`/api/sitzung/${aktiveSitzung}`);
+      const response = await fetch(`/api/sitzung/${aktiveSitzung}?intern=1`);
       if (!response.ok) throw new Error('Sitzung nicht gefunden');
       const data = await response.json();
       setSitzung(data);

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext, useRef } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
@@ -447,9 +448,16 @@ function TechnikView() {
     }
   }, [sitzung, selectedProgrammpunkt]);
 
+  useLiveSync(() => {
+    if (!aktiveSitzung) return;
+    socket.emit('joinSitzung', aktiveSitzung);
+    loadSitzung();
+    loadZettelHistorie();
+  });
+
   const loadSitzung = async () => {
     try {
-      const response = await axios.get(`/api/sitzung/${aktiveSitzung}`);
+      const response = await axios.get(`/api/sitzung/${aktiveSitzung}?intern=1`);
       setSitzung(response.data);
       
       // Ausgewählten Programmpunkt mit frischen Daten aktualisieren (z.B. neue

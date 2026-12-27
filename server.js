@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import multer from 'multer';
 import AdmZip from 'adm-zip';
-import { randomUUID, randomBytes } from 'crypto';
+import { randomUUID, randomBytes, createHmac, timingSafeEqual } from 'crypto';
 import session from 'express-session';
 import SqliteStore from 'better-sqlite3-session-store';
 import bcrypt from 'bcrypt';
@@ -144,6 +144,8 @@ const getSessionSecret = () => {
   return secret;
 };
 
+const sessionSecret = getSessionSecret();
+
 const SessionStore = SqliteStore(session);
 const sessionMiddleware = session({
   store: new SessionStore({
@@ -153,7 +155,7 @@ const sessionMiddleware = session({
       intervalMs: 900000 // Clean expired sessions every 15 minutes
     }
   }),
-  secret: getSessionSecret(),
+  secret: sessionSecret,
   proxy: true,
   resave: false,
   saveUninitialized: false,
@@ -169,6 +171,45 @@ const sessionMiddleware = session({
 app.use(sessionMiddleware);
 io.engine.use(sessionMiddleware);
 
+// ---------------------------------------------------------------------------
+// Helfer-PIN für den Zettel-Chat (Elferrat, Kulissen, Sitzungsablauf, SPOCK2).
+// Nach richtiger Eingabe merkt sich das Gerät die Freigabe in einem eigenen Cookie.
+// Es hängt nur an der PIN und dem Server-Schlüssel, läuft also weder durch
+// Server-Neustarts noch durch Sitzungs-Ablauf ab. Eine neue PIN macht es ungültig.
+// ---------------------------------------------------------------------------
+const HELFER_COOKIE = 'picard_helfer';
+const HELFER_PIN_PATTERN = /^[0-9]{6,12}$/;
+// Browser erlauben höchstens 400 Tage. Jeder Besuch verlängert die Zeit.
+const HELFER_COOKIE_MAX_AGE = 1000 * 60 * 60 * 24 * 400;
+
+const getHelferPin = () => db.getSetting('helferPin') || '';
+const createHelferToken = (pin) => createHmac('sha256', sessionSecret).update(`helfer-pin:${pin}`).digest('base64url');
+
+const isSameText = (a, b) => {
+  const digest = (value) => createHmac('sha256', sessionSecret).update(String(value)).digest();
+  return timingSafeEqual(digest(a), digest(b));
+};
+
+const hasHelferCookie = (req) => {
+  const pin = getHelferPin();
+  if (!pin) return false;
+  const cookie = (req.headers.cookie || '').split(';')
+    .map(part => part.trim())
+    .find(part => part.startsWith(`${HELFER_COOKIE}=`));
+  return !!cookie && isSameText(cookie.slice(HELFER_COOKIE.length + 1), createHelferToken(pin));
+};
+
+const hasHelferAccess = (req) => !getHelferPin() || !!req.session?.authenticated || hasHelferCookie(req);
+
+const setHelferCookie = (req, res) => {
+  res.cookie(HELFER_COOKIE, createHelferToken(getHelferPin()), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: req.secure,
+    maxAge: HELFER_COOKIE_MAX_AGE
+  });
+};
+
 // Login-Pflicht für die API. Grundsätzlich braucht jede Anfrage den Admin-Login.
 // Ausnahmen sind nur, was die Ansichten ohne Passwort (Kulissen, Elferrat,
 // Programmansicht, Sitzungsablauf) brauchen, sowie Login und Pinnwand-Links,
@@ -179,10 +220,11 @@ const PUBLIC_API_ROUTES = [
   { methods: ['GET'], pattern: /^\/api\/aktive-sitzung$/ },
   { methods: ['GET'], pattern: /^\/api\/sitzung\/[^/]+$/ },
   { methods: ['GET'], pattern: /^\/api\/sitzung\/[^/]+\/aktiv$/ },
-  // Zettel/Chat zwischen Elferrat, Kulisse, Moderation und Technik
+  // Zettel/Chat zwischen Elferrat, Kulisse, Moderation und Technik (mit Helfer-PIN)
   { methods: ['GET', 'POST'], pattern: /^\/api\/sitzung\/[^/]+\/zettel$/ },
   { methods: ['DELETE'], pattern: /^\/api\/sitzung\/[^/]+\/zettel\/[^/]+$/ },
-  { methods: ['GET', 'POST'], pattern: /^\/api\/auth\// },
+  // Prüfen Login und PIN selbst
+  { methods: ['GET', 'POST', 'PUT'], pattern: /^\/api\/auth\// },
   { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio))?$/ }
 ];
 
@@ -257,8 +299,56 @@ const loginLimiter = createRateLimiter(10, 5 * 60 * 1000);
 // Alle Geräte im Saal teilen sich oft eine Adresse, daher großzügig.
 const zettelLimiter = createRateLimiter(60, 60 * 1000);
 
+// Zählt nur verschiedene falsche PINs: Ein Gerät, das immer wieder dieselbe veraltete
+// PIN schickt (z.B. SPOCK2), sperrt so nicht die anderen Geräte im selben Netz.
+const createPinGuard = (max, windowMs) => {
+  const entries = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    entries.forEach((entry, key) => { if (entry.resetAt <= now) entries.delete(key); });
+  }, windowMs).unref();
+
+  // Liefert 'ok', 'falsch' oder 'gesperrt'.
+  return (key, pin) => {
+    let entry = entries.get(key);
+    if (!entry || entry.resetAt <= Date.now()) entry = null;
+    if (entry && entry.wrong.size >= max) return 'gesperrt';
+    if (isSameText(pin, getHelferPin())) return 'ok';
+    if (!entry) {
+      entry = { wrong: new Set(), resetAt: Date.now() + windowMs };
+      entries.set(key, entry);
+    }
+    entry.wrong.add(String(pin).slice(0, 20));
+    return 'falsch';
+  };
+};
+const checkHelferPin = createPinGuard(10, 5 * 60 * 1000);
+
+const PIN_ERRORS = {
+  falsch: { status: 401, error: 'Falsche PIN' },
+  gesperrt: { status: 429, error: 'Zu viele falsche Versuche. Bitte in 5 Minuten erneut versuchen.' }
+};
+
+// Zugriff auf den Chat: Admin-Login, gemerktes Gerät oder die PIN im Header
+// X-Helfer-Pin (für SPOCK2). Der Header setzt ebenfalls das Cookie.
+const requireHelfer = (req, res, next) => {
+  if (hasHelferAccess(req)) return next();
+  const pin = req.get('X-Helfer-Pin');
+  if (!pin) {
+    return res.status(401).json({ error: 'Helfer-PIN erforderlich', pinErforderlich: true });
+  }
+  const result = checkHelferPin(getClientKey(req), pin);
+  if (result !== 'ok') {
+    const { status, error } = PIN_ERRORS[result];
+    return res.status(status).json({ error, pinErforderlich: true });
+  }
+  setHelferCookie(req, res);
+  next();
+};
+
+// Die Mengenbegrenzung gilt nur, solange der Chat ohne PIN für alle offen ist.
 const limitPublicZettel = (req, res, next) => {
-  if (req.session?.authenticated) return next();
+  if (req.session?.authenticated || getHelferPin()) return next();
   const key = getClientKey(req);
   if (zettelLimiter.isBlocked(key)) {
     res.set('Retry-After', String(zettelLimiter.retryAfter(key)));
@@ -508,7 +598,43 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.get('/api/auth/status', (req, res) => {
-  res.json({ authenticated: !!req.session.authenticated });
+  // Gemerkte Geräte bei jedem Besuch verlängern.
+  if (hasHelferCookie(req)) setHelferCookie(req, res);
+  res.json({ authenticated: !!req.session.authenticated, helfer: hasHelferAccess(req) });
+});
+
+app.post('/api/auth/helfer', (req, res) => {
+  const pin = req.body?.pin;
+  if (typeof pin !== 'string' || !pin) {
+    return res.status(400).json({ error: 'PIN erforderlich' });
+  }
+  if (getHelferPin()) {
+    const result = checkHelferPin(getClientKey(req), pin);
+    if (result !== 'ok') {
+      const { status, error } = PIN_ERRORS[result];
+      return res.status(status).json({ error });
+    }
+    setHelferCookie(req, res);
+  }
+  res.json({ success: true });
+});
+
+app.get('/api/auth/helfer-pin', requireAuth, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ pin: getHelferPin() });
+});
+
+app.put('/api/auth/helfer-pin', requireAuth, (req, res) => {
+  const pin = req.body?.pin;
+  if (pin !== '' && !(typeof pin === 'string' && HELFER_PIN_PATTERN.test(pin))) {
+    return res.status(400).json({ error: 'Die PIN muss aus 6 bis 12 Ziffern bestehen.' });
+  }
+  if (pin !== getHelferPin()) {
+    db.setSetting('helferPin', pin);
+    // Verbindungen neu aufbauen lassen, damit überall die neue PIN gilt.
+    io.sockets.sockets.forEach((socket) => socket.conn.close());
+  }
+  res.json({ success: true });
 });
 
 app.post('/api/auth/change-password', async (req, res) => {
@@ -595,6 +721,11 @@ app.patch('/api/sitzung/:id', (req, res) => {
 });
 
 app.get('/api/sitzung/:id', (req, res) => {
+  // Moderation, Technik usw. fragen mit ?intern=1. Ist die Anmeldung weg, sollen sie
+  // den Login zeigen und nicht mit den gekürzten Daten weiterarbeiten.
+  if (req.query.intern && !req.session?.authenticated) {
+    return res.status(401).json({ error: 'Nicht angemeldet' });
+  }
   const sitzung = db.getSitzungById(req.params.id);
   if (sitzung) {
     const sanitized = {
@@ -1157,7 +1288,7 @@ app.post('/api/sitzung/import-zip', zipUpload.single('archive'), (req, res) => {
 });
 
 // Zettel-System API
-app.get('/api/sitzung/:id/zettel', (req, res) => {
+app.get('/api/sitzung/:id/zettel', requireHelfer, (req, res) => {
   const zettelListe = db.getZettelList(req.params.id);
   res.json(zettelListe);
 });
@@ -1166,7 +1297,7 @@ const ZETTEL_MAX_LENGTH = 2000;
 const ZETTEL_TYPES = new Set(['anModeration', 'anTechnik', 'anKulissen', 'anKueche', 'anAlle']);
 const ZETTEL_PRIORITIES = new Set(['normal', 'wichtig', 'dringend']);
 
-app.post('/api/sitzung/:id/zettel', limitPublicZettel, (req, res) => {
+app.post('/api/sitzung/:id/zettel', requireHelfer, limitPublicZettel, (req, res) => {
   const { text, type, priority, sender } = req.body || {};
   if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'Text ist erforderlich' });
@@ -1193,7 +1324,7 @@ app.post('/api/sitzung/:id/zettel', limitPublicZettel, (req, res) => {
   });
 });
 
-app.delete('/api/sitzung/:id/zettel/:zettelId', limitPublicZettel, (req, res) => {
+app.delete('/api/sitzung/:id/zettel/:zettelId', requireHelfer, limitPublicZettel, (req, res) => {
   const ok = db.closeZettel(req.params.id, req.params.zettelId);
   if (!ok) {
     return res.status(404).json({ error: 'Zettel nicht gefunden' });
@@ -1205,13 +1336,46 @@ app.delete('/api/sitzung/:id/zettel/:zettelId', limitPublicZettel, (req, res) =>
   res.json({ success: true });
 });
 
+// Letzter Timer-Stand. Wer später dazukommt oder kurz offline war, fragt ihn beim
+// Verbinden ab. In der Datenbank, damit er auch einen Server-Neustart übersteht.
+let timerState = null;
+try {
+  timerState = JSON.parse(db.getSetting('timerState') || 'null');
+} catch {
+  timerState = null;
+}
+const setTimerState = (state) => {
+  timerState = state;
+  db.setSetting('timerState', JSON.stringify(state));
+};
+
+const toTimerUpdate = () => {
+  if (!timerState) return { type: 'timerStop' };
+  const elapsed = Math.floor((Date.now() - timerState.startedAt) / 1000);
+  return {
+    type: 'timerStart',
+    duration: timerState.duration,
+    programmpunkt: timerState.programmpunkt,
+    remainingTime: Math.max(0, timerState.duration - elapsed)
+  };
+};
+
 // Socket.IO Event Handler
 io.on('connection', (socket) => {
+  socket.on('timerAbfragen', () => socket.emit('timerUpdate', toTimerUpdate()));
+
+  // Verbindungstest der Clients, siehe keepSocketAlive.js
+  socket.on('lebenszeichen', (ack) => {
+    if (typeof ack === 'function') ack();
+  });
+
   console.log('Neuer Client verbunden:', socket.id);
 
   const isSitzungId = (value) => typeof value === 'string' && value.length > 0 && value.length <= 64;
 
   socket.on('joinSitzung', (sitzungId) => {
+    // Im Raum laufen die Zettel, daher nur mit Helfer-PIN oder Admin-Login.
+    if (!hasHelferAccess(socket.request)) return;
     // Jede Verbindung ist zusätzlich in ihrem eigenen Raum, daher die Grenze.
     if (!isSitzungId(sitzungId) || socket.rooms.size > 20) return;
     socket.join(sitzungId);
@@ -1240,16 +1404,26 @@ io.on('connection', (socket) => {
   };
 
   socket.on('timerStart', whenAdmin((payload) => {
-    const data = payload || {};
-    socket.broadcast.emit('timerUpdate', {
-      type: 'timerStart',
-      duration: data.duration,
-      programmpunkt: data.programmpunkt,
-      remainingTime: data.remainingTime
+    const { duration, programmpunkt, remainingTime } = payload || {};
+    const total = Math.max(0, Number(duration) || 0);
+    const remaining = Math.min(total, Math.max(0, Number(remainingTime ?? total) || 0));
+    setTimerState({
+      duration: total,
+      startedAt: Date.now() - (total - remaining) * 1000,
+      // Geht auch an Ansichten ohne Login, daher ohne Namen und Texte.
+      programmpunkt: programmpunkt ? {
+        id: programmpunkt.id,
+        nummer: programmpunkt.nummer,
+        name: programmpunkt.name,
+        typ: programmpunkt.typ,
+        dauer: programmpunkt.dauer
+      } : null
     });
+    socket.broadcast.emit('timerUpdate', toTimerUpdate());
   }));
 
   socket.on('timerStop', whenAdmin(() => {
+    setTimerState(null);
     socket.broadcast.emit('timerUpdate', {
       type: 'timerStop'
     });

@@ -10,6 +10,18 @@ export const useTimer = () => {
   return context;
 };
 
+// iPhones kennen Notification im Browser nicht, Android-Chrome wirft beim Erzeugen
+// einen Fehler. Beides darf die Ansicht nicht abstürzen lassen.
+const showNotification = (body) => {
+  try {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('PICARD Timer', { body, icon: '/favicon.ico' });
+    }
+  } catch (error) {
+    console.log('Benachrichtigung nicht verfügbar:', error);
+  }
+};
+
 export const TimerProvider = ({ children }) => {
   const [timerState, setTimerState] = useState({
     isRunning: false,
@@ -42,17 +54,13 @@ export const TimerProvider = ({ children }) => {
         
         if (remaining <= 0) {
           // Timer beendet - Browser-Benachrichtigung
-          if (Notification.permission === 'granted') {
-            new Notification('PICARD Timer', {
-              body: `Programmpunkt "${prev.currentProgrammpunkt?.name || 'Unbekannt'}" ist beendet!`,
-              icon: '/favicon.ico'
-            });
-          }
+          showNotification(`Programmpunkt "${prev.currentProgrammpunkt?.name || 'Unbekannt'}" ist beendet!`);
           
           // Audio-Benachrichtigung
           try {
             const audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT');
-            audio.play();
+            // Ohne vorherige Berührung blockieren Browser den Ton
+            audio.play().catch(() => {});
           } catch (e) {
             console.log('Audio-Benachrichtigung nicht verfügbar');
           }
@@ -66,12 +74,7 @@ export const TimerProvider = ({ children }) => {
         
         // Warnung bei 75% und 90% der Zeit
         if (remaining === Math.floor(prev.totalTime * 0.25) || remaining === Math.floor(prev.totalTime * 0.1)) {
-          if (Notification.permission === 'granted') {
-            new Notification('PICARD Timer', {
-              body: `Programmpunkt "${prev.currentProgrammpunkt?.name || 'Unbekannt'}" läuft in ${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, '0')} ab!`,
-              icon: '/favicon.ico'
-            });
-          }
+          showNotification(`Programmpunkt "${prev.currentProgrammpunkt?.name || 'Unbekannt'}" läuft in ${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, '0')} ab!`);
         }
         
         return {
@@ -125,8 +128,9 @@ export const TimerProvider = ({ children }) => {
     const handleTimerUpdate = (data) => {
       if (data.type === 'timerStart') {
         setTimerState({
-          isRunning: true,
-          remainingTime: data.duration,
+          // Nach dem Verbinden kann der Timer schon abgelaufen sein
+          isRunning: data.remainingTime > 0,
+          remainingTime: data.remainingTime,
           totalTime: data.duration,
           startTime: Date.now() - ((data.duration - data.remainingTime) * 1000),
           currentProgrammpunkt: data.programmpunkt
@@ -144,9 +148,14 @@ export const TimerProvider = ({ children }) => {
       }
     };
 
+    // Stand beim Öffnen und nach jedem Wiederverbinden vom Server holen
+    const requestTimer = () => socket.emit('timerAbfragen');
     socket.on('timerUpdate', handleTimerUpdate);
+    socket.on('connect', requestTimer);
+    if (socket.connected) requestTimer();
 
     return () => {
+      socket.off('connect', requestTimer);
       socket.off('timerUpdate', handleTimerUpdate);
     };
   }, []);

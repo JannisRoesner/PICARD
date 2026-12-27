@@ -530,7 +530,7 @@ function ProgrammBearbeiten() {
   const loadProgrammpunkte = async () => {
     if (!aktiveSitzung) return [];
     try {
-      const response = await axios.get(`/api/sitzung/${aktiveSitzung}`);
+      const response = await axios.get(`/api/sitzung/${aktiveSitzung}?intern=1`);
       const liste = response.data.programmpunkte || [];
       setProgrammpunkte(liste);
       return liste;

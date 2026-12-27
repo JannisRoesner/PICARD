@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import { useAuth } from '../context/AuthContext';
@@ -350,6 +351,12 @@ function Sitzungsablauf() {
         // Entfernt: programmpunkteReordered (Server sendet dieses Event nicht)
     };
   }, [socket, aktiveSitzung]);
+
+  useLiveSync(() => {
+    if (!aktiveSitzung) return;
+    socket.emit('joinSitzung', aktiveSitzung);
+    loadSitzung();
+  }, 30000);
 
   const loadSitzung = async () => {
     try {
