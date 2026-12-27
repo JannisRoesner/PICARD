@@ -1,5 +1,5 @@
 # Basis-Image mit Node.js
-FROM node:24.22.1-bookworm-slim
+FROM node:24.24.0-bookworm-slim
 
 WORKDIR /app
 

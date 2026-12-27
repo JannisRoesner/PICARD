@@ -1,7 +1,6 @@
 import express from 'express';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
-import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -24,7 +23,7 @@ if (!fs.existsSync(mediaRoot)) {
 
 const toPosixPath = (value = '') => value.replace(/\\/g, '/').replace(/^\/+/, '');
 const getAbsoluteMediaPath = (relativePath = '') => path.resolve(mediaRoot, toPosixPath(relativePath));
-const isPathInsideMediaRoot = (absolutePath) => absolutePath.startsWith(path.resolve(mediaRoot));
+const isPathInsideMediaRoot = (absolutePath) => absolutePath.startsWith(path.resolve(mediaRoot) + path.sep);
 
 const getAudioStoragePathFromNote = (note = {}) => {
   if (typeof note.audioStoragePath === 'string' && note.audioStoragePath.trim()) {
@@ -75,7 +74,7 @@ const audioUpload = multer({
     // Manche Handys melden bei Audio-Dateien keinen passenden Typ, daher zusätzlich die Endung prüfen.
     const hasAudioExtension = AUDIO_EXTENSIONS.has(path.extname(file.originalname || '').toLowerCase());
     if (!(file.mimetype || '').startsWith('audio/') && !hasAudioExtension) {
-      cb(new Error('Nur Audio-Dateien sind erlaubt.'));
+      cb(Object.assign(new Error('Nur Audio-Dateien sind erlaubt.'), { status: 400 }));
       return;
     }
     cb(null, true);
@@ -89,17 +88,39 @@ const zipUpload = multer({
 
 const app = express();
 const server = createServer(app);
-const io = new SocketIOServer(server, {
-  cors: {
-    origin: "*",
-    methods: ["GET", "POST"]
-  }
+// Oberfläche und API laufen auf derselben Adresse (in der Entwicklung über den Vite-Proxy),
+// daher keine CORS-Freigabe für fremde Webseiten.
+const io = new SocketIOServer(server);
+
+// Hinter einem Reverse Proxy (z.B. Nginx Proxy Manager) steht die echte Adresse des
+// Besuchers in X-Forwarded-For. TRUST_PROXY ist die Anzahl der Proxys davor.
+const trustedProxies = Number.parseInt(process.env.TRUST_PROXY ?? '1', 10);
+app.set('trust proxy', Number.isNaN(trustedProxies) ? 1 : trustedProxies);
+app.disable('x-powered-by');
+
+// Eingebettetes JavaScript ist überall verboten, auch in den Druckfenstern.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' ws: wss:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'"
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  next();
 });
 
-// Middleware
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: false, limit: '50mb' }));
 app.use('/media', express.static(mediaRoot, {
   setHeaders: (res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -130,12 +151,14 @@ const sessionMiddleware = session({
     }
   }),
   secret: getSessionSecret(),
+  proxy: true,
   resave: false,
   saveUninitialized: false,
   // Jede Nutzung verlängert die Anmeldung, man bleibt also angemeldet, solange man die App benutzt.
   rolling: true,
   cookie: {
     httpOnly: true,
+    secure: 'auto', // über HTTPS nur verschlüsselt senden, lokal weiter über HTTP nutzbar
     maxAge: 1000 * 60 * 60 * 24 * 30, // 30 Tage nach der letzten Nutzung
     sameSite: 'lax'
   }
@@ -175,15 +198,89 @@ app.use((req, res, next) => {
   res.status(401).json({ error: 'Nicht angemeldet' });
 });
 
+// Große Anfragen (ganze Sitzungen, Pinnwände) nur mit Login oder gültigem Pinnwand-Link
+// einlesen. Sonst könnte jeder den Server mit riesigen Anfragen auslasten.
+const jsonLarge = express.json({ limit: '50mb' });
+const jsonSmall = express.json({ limit: '100kb' });
+
+app.use((req, res, next) => {
+  const token = /^\/api\/pinnwand\/([^/]+)/i.exec(req.path)?.[1];
+  const mayBeLarge = req.session?.authenticated
+    || (PINNWAND_TOKEN_PATTERN.test(token || '') && db.getPinnwandLinkByToken(token));
+  (mayBeLarge ? jsonLarge : jsonSmall)(req, res, next);
+});
+
+// Zählt Ereignisse pro Besucher-Adresse in einem Zeitfenster (im Arbeitsspeicher).
+const createRateLimiter = (max, windowMs) => {
+  const entries = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    entries.forEach((entry, key) => { if (entry.resetAt <= now) entries.delete(key); });
+  }, windowMs).unref();
+
+  const current = (key) => {
+    const entry = entries.get(key);
+    return entry && entry.resetAt > Date.now() ? entry : null;
+  };
+  return {
+    hit: (key) => {
+      const entry = current(key) || { count: 0, resetAt: Date.now() + windowMs };
+      entry.count += 1;
+      entries.set(key, entry);
+    },
+    undo: (key) => {
+      const entry = current(key);
+      if (entry) entry.count -= 1;
+    },
+    isBlocked: (key) => (current(key)?.count || 0) >= max,
+    retryAfter: (key) => Math.max(1, Math.ceil(((current(key)?.resetAt || 0) - Date.now()) / 1000))
+  };
+};
+
+// Ein IPv6-Anschluss hat sehr viele Adressen, daher dort nur das /64-Netz zählen.
+const getClientKey = (req) => {
+  const ip = (req.ip || '').replace(/^::ffff:/i, '');
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::');
+  const headParts = head ? head.split(':') : [];
+  const tailParts = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? 0 : Math.max(0, 8 - headParts.length - tailParts.length);
+  return [...headParts, ...Array(zeros).fill('0'), ...tailParts].slice(0, 4).join(':');
+};
+
+// 10 falsche Passwörter in 5 Minuten, danach kurz gesperrt. Bereits angemeldete Geräte
+// sind davon nicht betroffen.
+const loginLimiter = createRateLimiter(10, 5 * 60 * 1000);
+// Alle Geräte im Saal teilen sich oft eine Adresse, daher großzügig.
+const zettelLimiter = createRateLimiter(60, 60 * 1000);
+
+const limitPublicZettel = (req, res, next) => {
+  if (req.session?.authenticated) return next();
+  const key = getClientKey(req);
+  if (zettelLimiter.isBlocked(key)) {
+    res.set('Retry-After', String(zettelLimiter.retryAfter(key)));
+    return res.status(429).json({ error: 'Zu viele Nachrichten. Bitte kurz warten.' });
+  }
+  zettelLimiter.hit(key);
+  next();
+};
+
+const MIN_PASSWORD_LENGTH = 8;
+
 // Initialize password if not set
 (async () => {
   const existingHash = db.getPasswordHash();
-  if (!existingHash) {
-    const initialPassword = process.env.ADMIN_PASSWORD || 'admin';
+  if (existingHash) {
+    if (await bcrypt.compare('admin', existingHash)) {
+      console.warn('⚠️  WARNUNG: Das Admin-Passwort ist noch "admin". Bitte sofort in der App ändern!');
+    }
+  } else {
+    // Ohne Vorgabe ein zufälliges Passwort erzeugen statt eines bekannten Standards.
+    const initialPassword = process.env.ADMIN_PASSWORD || randomBytes(9).toString('base64url');
     const hash = await bcrypt.hash(initialPassword, 10);
     db.setPasswordHash(hash);
     if (!process.env.ADMIN_PASSWORD) {
-      console.warn('⚠️  WARNUNG: Kein ADMIN_PASSWORD gesetzt. Standard-Passwort "admin" wird verwendet.');
+      console.warn(`⚠️  Kein ADMIN_PASSWORD gesetzt. Zufälliges Admin-Passwort: ${initialPassword}`);
       console.warn('   Bitte ändern Sie das Passwort nach dem ersten Login!');
     } else {
       console.log('✓ Initiales Admin-Passwort wurde gesetzt.');
@@ -354,7 +451,7 @@ const TYPEN = {
 
 // Authentication Routes
 app.post('/api/auth/login', async (req, res) => {
-  const { password } = req.body;
+  const { password } = req.body || {};
   
   if (!password || typeof password !== 'string') {
     return res.status(400).json({ error: 'Passwort erforderlich' });
@@ -365,18 +462,36 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(500).json({ error: 'Keine Passwort-Konfiguration gefunden' });
   }
 
+  const clientKey = getClientKey(req);
+  if (loginLimiter.isBlocked(clientKey)) {
+    const seconds = loginLimiter.retryAfter(clientKey);
+    res.set('Retry-After', String(seconds));
+    return res.status(429).json({
+      error: `Zu viele falsche Versuche. Bitte in ${Math.ceil(seconds / 60)} Min. erneut versuchen.`
+    });
+  }
+
+  // Schon vor der Prüfung zählen, damit gleichzeitige Versuche die Sperre nicht umgehen.
+  loginLimiter.hit(clientKey);
   const isValid = await bcrypt.compare(password, storedHash);
   
   if (!isValid) {
     return res.status(401).json({ error: 'Falsches Passwort' });
   }
+  loginLimiter.undo(clientKey);
 
-  req.session.authenticated = true;
-  req.session.save((err) => {
-    if (err) {
+  // Neue Sitzungs-ID vergeben, damit eine vorher bekannte ID nicht angemeldet wird.
+  req.session.regenerate((regenerateError) => {
+    if (regenerateError) {
       return res.status(500).json({ error: 'Session-Fehler' });
     }
-    res.json({ success: true });
+    req.session.authenticated = true;
+    req.session.save((err) => {
+      if (err) {
+        return res.status(500).json({ error: 'Session-Fehler' });
+      }
+      res.json({ success: true });
+    });
   });
 });
 
@@ -398,10 +513,11 @@ app.post('/api/auth/change-password', async (req, res) => {
     return res.status(401).json({ error: 'Nicht angemeldet' });
   }
 
-  const { currentPassword, newPassword } = req.body;
+  const { currentPassword, newPassword } = req.body || {};
 
-  if (!currentPassword || !newPassword || typeof newPassword !== 'string' || newPassword.length < 4) {
-    return res.status(400).json({ error: 'Ungültige Passwort-Daten (mindestens 4 Zeichen erforderlich)' });
+  if (typeof currentPassword !== 'string' || !currentPassword
+    || typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `Ungültige Passwort-Daten (mindestens ${MIN_PASSWORD_LENGTH} Zeichen erforderlich)` });
   }
 
   const storedHash = db.getPasswordHash();
@@ -413,9 +529,35 @@ app.post('/api/auth/change-password', async (req, res) => {
 
   const newHash = await bcrypt.hash(newPassword, 10);
   db.setPasswordHash(newHash);
+  // Alle anderen Geräte abmelden, falls das alte Passwort in falsche Hände geraten ist.
+  db.deleteOtherSessions(req.sessionID);
 
   res.json({ success: true });
 });
+
+// Ohne Login nur, was die öffentlichen Ansichten anzeigen. Namen von Mitwirkenden,
+// Moderationstexte, Notizen und Pinnwände bleiben hinter dem Login.
+const toVisibleProgrammpunkt = (req, p) => {
+  const authenticated = !!req.session?.authenticated;
+  return {
+    id: p.id,
+    name: p.name,
+    typ: p.typ,
+    einzugCD: !!p.einzugCD,
+    auszugCD: !!p.auszugCD,
+    trainer: (authenticated && p.trainer) || '',
+    betreuer: (authenticated && p.betreuer) || '',
+    namensliste: authenticated && Array.isArray(p.namensliste) ? p.namensliste : [],
+    anmoderation: authenticated ? p.anmoderation : '',
+    abmoderation: authenticated ? p.abmoderation : '',
+    notizen: authenticated ? p.notizen : '',
+    dauer: p.dauer || 0,
+    pinboardNotes: authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
+    buehne: p.buehne,
+    erstellt: p.erstellt,
+    nummer: p.nummer
+  };
+};
 
 // API Routes
 app.get('/api/typen', (req, res) => {
@@ -426,24 +568,7 @@ app.get('/api/sitzungen', (req, res) => {
   const list = db.getSitzungen();
   const sanitized = list.map(s => ({
     ...s,
-    programmpunkte: (s.programmpunkte || []).map(p => ({
-      id: p.id,
-      name: p.name,
-      typ: p.typ,
-      einzugCD: !!p.einzugCD,
-      auszugCD: !!p.auszugCD,
-      trainer: p.trainer || '',
-      betreuer: p.betreuer || '',
-      namensliste: Array.isArray(p.namensliste) ? p.namensliste : [],
-      anmoderation: p.anmoderation,
-      abmoderation: p.abmoderation,
-      notizen: p.notizen,
-      dauer: p.dauer || 0,
-      pinboardNotes: req.session?.authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
-      buehne: p.buehne,
-      erstellt: p.erstellt,
-      nummer: p.nummer
-    }))
+    programmpunkte: (s.programmpunkte || []).map(p => toVisibleProgrammpunkt(req, p))
   }));
   res.json(sanitized);
 });
@@ -471,24 +596,7 @@ app.get('/api/sitzung/:id', (req, res) => {
   if (sitzung) {
     const sanitized = {
       ...sitzung,
-      programmpunkte: (sitzung.programmpunkte || []).map(p => ({
-        id: p.id,
-        name: p.name,
-        typ: p.typ,
-        einzugCD: !!p.einzugCD,
-        auszugCD: !!p.auszugCD,
-        trainer: p.trainer || '',
-        betreuer: p.betreuer || '',
-        namensliste: Array.isArray(p.namensliste) ? p.namensliste : [],
-        anmoderation: p.anmoderation,
-        abmoderation: p.abmoderation,
-        notizen: p.notizen,
-        dauer: p.dauer || 0,
-        pinboardNotes: req.session?.authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
-        buehne: p.buehne,
-        erstellt: p.erstellt,
-        nummer: p.nummer
-      }))
+      programmpunkte: (sitzung.programmpunkte || []).map(p => toVisibleProgrammpunkt(req, p))
     };
     res.json(sanitized);
   } else {
@@ -522,7 +630,9 @@ app.post('/api/sitzung/:id/programmpunkt', (req, res) => {
     erstellt: created.erstellt,
     nummer: created.nummer
   };
-  io.emit('programmpunktHinzugefuegt', { sitzungId: req.params.id, programmpunkt: mapped });
+  // An alle Verbindungen (auch ohne Login) geht nur, was sich geändert hat, nicht der Inhalt.
+  // Die Ansichten laden danach selbst neu.
+  io.emit('programmpunktHinzugefuegt', { sitzungId: req.params.id, programmpunkt: { id: mapped.id } });
   res.json(mapped);
 });
 
@@ -561,7 +671,7 @@ app.put('/api/sitzung/:id/programmpunkt/:punktId', (req, res) => {
   };
   io.emit('programmpunktAktualisiert', { 
     sitzungId: req.params.id, 
-    programmpunkt: mapped
+    programmpunkt: { id: mapped.id }
   });
   res.json(mapped);
 });
@@ -630,17 +740,15 @@ app.delete('/api/sitzung/:id', (req, res) => {
   res.json({ success: true });
 });
 
-app.post('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', audioUpload.single('audio'), (req, res) => {
-  const sitzung = db.getSitzungById(req.params.id);
-  if (!sitzung) {
-    return res.status(404).json({ error: 'Sitzung nicht gefunden' });
-  }
-
-  const punktMap = getProgrammpunktIdMap(sitzung);
-  if (!punktMap.has(req.params.punktId)) {
+// Vor dem Speichern prüfen, ob es den Programmpunkt gibt. Die IDs werden Teil des Dateipfads.
+const requireProgrammpunkt = (req, res, next) => {
+  if (!getProgrammpunktIdMap(db.getSitzungById(req.params.id)).has(req.params.punktId)) {
     return res.status(404).json({ error: 'Programmpunkt nicht gefunden' });
   }
+  next();
+};
 
+app.post('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', requireProgrammpunkt, audioUpload.single('audio'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Keine Audio-Datei hochgeladen' });
   }
@@ -754,7 +862,7 @@ app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, (req, res) => {
   db.updateProgrammpunkt(link.sitzungId, link.programmpunktId, { pinboardNotes: nextNotes });
   io.emit('programmpunktAktualisiert', {
     sitzungId: link.sitzungId,
-    programmpunkt: { id: link.programmpunktId, pinboardNotes: nextNotes }
+    programmpunkt: { id: link.programmpunktId }
   });
   res.json({ success: true, pinboardNotes: nextNotes });
 });
@@ -1019,7 +1127,8 @@ app.post('/api/sitzung/import-zip', zipUpload.single('archive'), (req, res) => {
 
       const extFromEntry = path.extname(audioEntry.entryName || '');
       const extFromName = path.extname(note.audioName || '');
-      const ext = (extFromEntry || extFromName || '').slice(0, 10);
+      const importedExt = (extFromEntry || extFromName || '').toLowerCase();
+      const ext = AUDIO_EXTENSIONS.has(importedExt) ? importedExt : '';
       const newFileName = `${randomUUID()}${ext}`;
       const newStoragePath = toPosixPath(path.join('audio', createdSitzung.id, createdPunkt.id, newFileName));
       const absoluteTarget = getAbsoluteMediaPath(newStoragePath);
@@ -1050,8 +1159,27 @@ app.get('/api/sitzung/:id/zettel', (req, res) => {
   res.json(zettelListe);
 });
 
-app.post('/api/sitzung/:id/zettel', (req, res) => {
-  const neuerZettel = db.addZettel(req.params.id, req.body);
+const ZETTEL_MAX_LENGTH = 2000;
+const ZETTEL_TYPES = new Set(['anModeration', 'anTechnik', 'anKulissen', 'anKueche', 'anAlle']);
+const ZETTEL_PRIORITIES = new Set(['normal', 'wichtig', 'dringend']);
+
+app.post('/api/sitzung/:id/zettel', limitPublicZettel, (req, res) => {
+  const { text, type, priority, sender } = req.body || {};
+  if (typeof text !== 'string' || !text.trim()) {
+    return res.status(400).json({ error: 'Text ist erforderlich' });
+  }
+  if (text.length > ZETTEL_MAX_LENGTH) {
+    return res.status(400).json({ error: `Der Text ist zu lang (höchstens ${ZETTEL_MAX_LENGTH} Zeichen).` });
+  }
+  if (!db.getSitzungById(req.params.id)) {
+    return res.status(404).json({ error: 'Sitzung nicht gefunden' });
+  }
+  const neuerZettel = db.addZettel(req.params.id, {
+    text,
+    type: ZETTEL_TYPES.has(type) ? type : 'anAlle',
+    priority: ZETTEL_PRIORITIES.has(priority) ? priority : 'normal',
+    sender: limitText(sender, 40)
+  });
   io.to(req.params.id).emit('zettelHinzugefuegt', {
     ...neuerZettel,
     geschlossen: !!neuerZettel.geschlossen
@@ -1062,7 +1190,7 @@ app.post('/api/sitzung/:id/zettel', (req, res) => {
   });
 });
 
-app.delete('/api/sitzung/:id/zettel/:zettelId', (req, res) => {
+app.delete('/api/sitzung/:id/zettel/:zettelId', limitPublicZettel, (req, res) => {
   const ok = db.closeZettel(req.params.id, req.params.zettelId);
   if (!ok) {
     return res.status(404).json({ error: 'Zettel nicht gefunden' });
@@ -1078,12 +1206,17 @@ app.delete('/api/sitzung/:id/zettel/:zettelId', (req, res) => {
 io.on('connection', (socket) => {
   console.log('Neuer Client verbunden:', socket.id);
 
+  const isSitzungId = (value) => typeof value === 'string' && value.length > 0 && value.length <= 64;
+
   socket.on('joinSitzung', (sitzungId) => {
+    // Jede Verbindung ist zusätzlich in ihrem eigenen Raum, daher die Grenze.
+    if (!isSitzungId(sitzungId) || socket.rooms.size > 20) return;
     socket.join(sitzungId);
     console.log(`Client ${socket.id} ist Sitzung ${sitzungId} beigetreten`);
   });
 
   socket.on('leaveSitzung', (sitzungId) => {
+    if (!isSitzungId(sitzungId)) return;
     socket.leave(sitzungId);
     console.log(`Client ${socket.id} hat Sitzung ${sitzungId} verlassen`);
   });
@@ -1103,7 +1236,8 @@ io.on('connection', (socket) => {
     });
   };
 
-  socket.on('timerStart', whenAdmin((data = {}) => {
+  socket.on('timerStart', whenAdmin((payload) => {
+    const data = payload || {};
     socket.broadcast.emit('timerUpdate', {
       type: 'timerStart',
       duration: data.duration,
@@ -1128,8 +1262,13 @@ app.use((error, req, res, next) => {
   }
 
   if (error) {
+    const status = error.status || error.statusCode;
+    if (status >= 400 && status < 500) {
+      return res.status(status).json({ error: status === 413 ? 'Die Anfrage ist zu groß' : error.message });
+    }
+    // Interne Details nur ins Log, nicht an den Aufrufer.
     console.error('API-Fehler:', error);
-    return res.status(400).json({ error: error.message || 'Unbekannter Fehler' });
+    return res.status(500).json({ error: 'Interner Fehler' });
   }
 
   next();

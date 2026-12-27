@@ -381,6 +381,11 @@ function setPasswordHash(hash) {
     .run('passwordHash', hash);
 }
 
+// Beendet alle Anmeldungen außer der angegebenen (Tabelle des Session-Stores).
+function deleteOtherSessions(keepSessionId) {
+  db.prepare('DELETE FROM sessions WHERE sid != ?').run(keepSessionId);
+}
+
 function getPasswordHash() {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get('passwordHash');
   return row && row.value ? row.value : null;
@@ -404,6 +409,7 @@ export {
   deleteSitzung,
   setPasswordHash,
   getPasswordHash,
+  deleteOtherSessions,
   getSetting,
   setSetting,
   getPinnwandLinkForProgrammpunkt,

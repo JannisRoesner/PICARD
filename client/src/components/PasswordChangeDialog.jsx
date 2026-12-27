@@ -16,8 +16,8 @@ function PasswordChangeDialog({ onClose }) {
     setError('');
     setSuccess('');
 
-    if (newPassword.length < 4) {
-      setError('Neues Passwort muss mindestens 4 Zeichen lang sein');
+    if (newPassword.length < 8) {
+      setError('Neues Passwort muss mindestens 8 Zeichen lang sein');
       return;
     }
 
@@ -33,7 +33,7 @@ function PasswordChangeDialog({ onClose }) {
     setLoading(false);
 
     if (result.success) {
-      setSuccess('Passwort erfolgreich geändert');
+      setSuccess('Passwort geändert. Alle anderen Geräte wurden abgemeldet.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -76,8 +76,8 @@ function PasswordChangeDialog({ onClose }) {
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={loading}
               required
-              minLength={4}
-              placeholder="Mindestens 4 Zeichen"
+              minLength={8}
+              placeholder="Mindestens 8 Zeichen"
             />
           </div>
 
@@ -90,7 +90,7 @@ function PasswordChangeDialog({ onClose }) {
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={loading}
               required
-              minLength={4}
+              minLength={8}
             />
           </div>
 

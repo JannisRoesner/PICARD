@@ -91,9 +91,11 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 ### Sicherheit & Verwaltung
 ![](/Screenshot9.png)
 - **Passwortschutz**: Sensible Ansichten (Startseite, Moderation, Technik, Programm-bearbeiten, Drucken) erfordern Authentifizierung
-- **Session-basierte Authentifizierung**: SQLite-gestützte Sessions mit 7-Tagen-Gültigkeit
+- **Session-basierte Authentifizierung**: SQLite-gestützte Sessions, gültig bis 30 Tage nach der letzten Nutzung
 - **Öffentliche Ansichten**: Zettel-API und Anzeige-Ansichten (Elferrat, Kulissen, Sitzungsablauf, Programmansicht) bleiben ohne Login zugänglich
-- **Passwort-Verwaltung**: Initiales Passwort über Umgebungsvariable `ADMIN_PASSWORD` (Standard: "admin")
+- **Passwort-Verwaltung**: Initiales Passwort über Umgebungsvariable `ADMIN_PASSWORD`. Ohne Vorgabe wird ein zufälliges Passwort erzeugt und einmalig ins Server-Log geschrieben. Ein Passwortwechsel meldet alle anderen Geräte ab
+- **Schutz vor Angriffen**: Begrenzte Login-Versuche und Nachrichten pro Adresse, Content-Security-Policy; Namenslisten und Moderationstexte nur mit Login
+- **Reverse Proxy**: HTTPS über einen vorgeschalteten Proxy (z.B. Nginx Proxy Manager). `TRUST_PROXY` gibt die Anzahl der Proxys an (Standard: 1). Port 5000 sollte nicht direkt aus dem Internet erreichbar sein
 - **Export/Import**: Sitzungs-Export als ZIP mit allen Daten und Audio-Dateien
 
 ## 🗄️ Datenhaltung
@@ -115,13 +117,13 @@ docker compose up --build -d
 # Anwendung öffnen
 # http://localhost:5000
 
-# Optionales Admin-Passwort setzen (sonst "admin")
+# Optionales Admin-Passwort setzen (sonst steht ein zufälliges im Log: docker compose logs picard)
 ADMIN_PASSWORD=meinPasswort docker compose up --build -d
 ```
 
 Persistenz:
 - Bind-Mount: `./data` → `/app/data` (Datenbank und Audio-Dateien)
-- Initial-Passwort: Umgebungsvariable `ADMIN_PASSWORD` (Standard: "admin")
+- Initial-Passwort: Umgebungsvariable `ADMIN_PASSWORD` (sonst zufällig, siehe Log)
 
 ### Lokale Installation
 ```bash
