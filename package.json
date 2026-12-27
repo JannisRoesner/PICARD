@@ -13,11 +13,10 @@
     "heroku-postbuild": "npm run install-client && npm run build"
   },
   "dependencies": {
-    "adm-zip": "^0.5.18",
+    "adm-zip": "^0.6.1",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^12.11.1",
     "better-sqlite3-session-store": "^0.1.0",
-    "cors": "^2.8.6",
     "express": "^5.2.1",
     "express-session": "^1.19.0",
     "multer": "^2.1.1",

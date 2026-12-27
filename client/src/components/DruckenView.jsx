@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useMemo } from 'react';
 import styled from 'styled-components';
 import QRCode from 'qrcode';
 import { SitzungContext } from '../context/SitzungContext';
@@ -93,6 +93,17 @@ const InfoText = styled.p`
   line-height: 1.4;
 `; 
 
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+const escapeHtmlDeep = (value) => {
+  if (typeof value === 'string') return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+  if (Array.isArray(value)) return value.map(escapeHtmlDeep);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, escapeHtmlDeep(entry)]));
+  }
+  return value;
+};
+
 function DruckenView() {
   const { aktiveSitzung } = useContext(SitzungContext);
   const [sitzung, setSitzung] = useState(null);
@@ -122,6 +133,10 @@ function DruckenView() {
     }
   };
 
+  // Die Druckfenster werden als HTML-Text gebaut. Daher nur maskierte Daten einsetzen,
+  // sonst würde HTML aus einem Zettel (auch über Pinnwand-Links) dort ausgeführt.
+  const druckDaten = useMemo(() => escapeHtmlDeep(sitzung), [sitzung]);
+
   const printProgrammansicht = async () => {
     const currentYear = new Date().getFullYear();
     const serverUrl = window.location.origin;
@@ -138,7 +153,7 @@ function DruckenView() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Programm - ${sitzung.name}</title>
+          <title>Programm - ${druckDaten.name}</title>
           <style>
             body { font-family: Arial, sans-serif; margin: 20px; }
             .header { text-align: center; margin-bottom: 30px; }
@@ -198,9 +213,9 @@ function DruckenView() {
         </head>
         <body>
           <div class="header">
-            <div class="title">${sitzung.name} ${currentYear}</div>
+            <div class="title">${druckDaten.name} ${currentYear}</div>
           </div>
-          ${sitzung.programmpunkte.map(pp => `
+          ${druckDaten.programmpunkte.map(pp => `
             <div class="programm-item">
               <div>
                 <span class="nummer">${pp.nummer}</span>
@@ -243,7 +258,7 @@ function DruckenView() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Kulissen - ${sitzung.name}</title>
+          <title>Kulissen - ${druckDaten.name}</title>
           <style>
             @page { size: landscape; }
             body { font-family: Arial, sans-serif; margin: 15px; }
@@ -342,9 +357,9 @@ function DruckenView() {
         </head>
         <body>
           <div class="header">
-            <div class="title">${sitzung.name} ${currentYear}</div>
+            <div class="title">${druckDaten.name} ${currentYear}</div>
           </div>
-          ${sitzung.programmpunkte.map(pp => `
+          ${druckDaten.programmpunkte.map(pp => `
             <div class="programm-item">
               <div class="programm-left">
                 <div>
@@ -398,7 +413,7 @@ function DruckenView() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Moderation - ${sitzung.name}</title>
+          <title>Moderation - ${druckDaten.name}</title>
           <style>
             @page { size: landscape; }
             body { font-family: Arial, sans-serif; margin: 15px; }
@@ -499,9 +514,9 @@ function DruckenView() {
         </head>
         <body>
           <div class="header">
-            <div class="title">${sitzung.name} ${currentYear}</div>
+            <div class="title">${druckDaten.name} ${currentYear}</div>
           </div>
-          ${sitzung.programmpunkte.map(pp => `
+          ${druckDaten.programmpunkte.map(pp => `
             <div class="programm-item">
               <div class="programm-left">
                 <div style="display: flex; align-items: center; margin-bottom: 8px;">
@@ -577,7 +592,7 @@ function DruckenView() {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Technik - ${sitzung.name}</title>
+          <title>Technik - ${druckDaten.name}</title>
           <style>
             @page { size: landscape; }
             body { font-family: Arial, sans-serif; margin: 15px; }
@@ -674,9 +689,9 @@ function DruckenView() {
         </head>
         <body>
           <div class="header">
-            <div class="title">${sitzung.name} ${currentYear}</div>
+            <div class="title">${druckDaten.name} ${currentYear}</div>
           </div>
-          ${sitzung.programmpunkte.map(pp => {
+          ${druckDaten.programmpunkte.map(pp => {
             const notes = Array.isArray(pp.pinboardNotes) ? pp.pinboardNotes : [];
             const notesHtml = notes.length > 0
               ? notes.map((note, idx) => {
