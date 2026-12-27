@@ -118,6 +118,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
+  // Suchmaschinen sollen nichts indizieren. Bewusst keine robots.txt-Sperre: Sonst lesen
+  // sie diesen Header nicht und könnten die Adresse trotzdem aufführen.
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   next();
 });
 
