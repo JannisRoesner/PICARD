@@ -201,7 +201,14 @@ node server.js
 - **Intuitive Navigation**: Klare Struktur und einfache Bedienung
 
 ## 📝 Changelog
-### Version 5.2.0 (Aktuell)
+### Version 5.3.0 (Aktuell)
+- **Helfer-PIN**: Zettel-Chat, Elferrat, Kulissen und Sitzungsablauf lassen sich mit einer PIN schützen, die sich jedes Gerät dauerhaft merkt
+- **Ausfallsichere Verbindung**: Alle Ansichten verbinden sich nach Funklöchern, Standby und Server-Neustarts neu und holen Verpasstes nach
+- **Sicherheit**: Login-Pflicht im Server, begrenzte Login-Versuche, Namen und Texte nur mit Login, keine Code-Ausführung über Zettel in der Druckansicht, Content-Security-Policy, aktualisierte Abhängigkeiten
+- **Speicherplatz**: Uploads werden abgelehnt, wenn weniger als 1 GB frei ist (`MIN_FREE_DISK_MB`)
+- **Neu seit 5.2.0**: Pinnwand-Links für Mitwirkende, Notfall-ZIP, Offline-Musik, Audio-Uploads bis 100 MB, überarbeitetes „Programm bearbeiten“
+
+### Version 5.2.0
 - **Passwortschutz**: Authentifizierung für sensible Ansichten (Startseite, Moderation, Technik, Programm-bearbeiten, Drucken)
 - **Session-Management**: SQLite-gestützte Sessions mit bcrypt-Passwort-Hashing
 - **Audio-Pinboard**: Upload und Wiedergabe von Audio-Dateien mit Waveform-Visualisierung

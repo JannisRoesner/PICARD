@@ -81,6 +81,19 @@ const audioUpload = multer({
   }
 });
 
+// Eine volle Festplatte legt auch die Datenbank lahm, also Zettel und Programm.
+// Uploads enden deshalb, solange noch genug Platz für den Betrieb da ist.
+const MIN_FREE_DISK_BYTES = (Number(process.env.MIN_FREE_DISK_MB) || 1024) * 1024 * 1024;
+
+const requireFreeDisk = async (req, res, next) => {
+  const { bavail, bsize } = await fs.promises.statfs(mediaRoot);
+  if (bavail * bsize < MIN_FREE_DISK_BYTES) {
+    console.warn('⚠️  Upload abgelehnt: Auf dem Server ist kaum noch Speicherplatz frei.');
+    return res.status(507).json({ error: 'Auf dem Server ist kaum noch Speicherplatz frei. Bitte melde dich bei der Technik.' });
+  }
+  next();
+};
+
 const zipUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 200 * 1024 * 1024 }
@@ -882,7 +895,7 @@ const requireProgrammpunkt = (req, res, next) => {
   next();
 };
 
-app.post('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', requireProgrammpunkt, audioUpload.single('audio'), (req, res) => {
+app.post('/api/sitzung/:id/programmpunkt/:punktId/pinboard-audio', requireProgrammpunkt, requireFreeDisk, audioUpload.single('audio'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Keine Audio-Datei hochgeladen' });
   }
@@ -1001,16 +1014,27 @@ app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, (req, res) => {
   res.json({ success: true, pinboardNotes: nextNotes });
 });
 
+// Laufende Uploads pro Link mitzählen, sonst umgehen viele gleichzeitige die Grenze.
+const activeLinkUploads = new Map();
+
 const limitLinkAudioFiles = (req, res, next) => {
-  const dir = getAbsoluteMediaPath(path.join('audio', req.pinnwandLink.sitzungId, req.pinnwandLink.programmpunktId));
+  const { token, sitzungId, programmpunktId } = req.pinnwandLink;
+  const dir = getAbsoluteMediaPath(path.join('audio', sitzungId, programmpunktId));
   const count = fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
-  if (count >= LINK_MAX_AUDIO_FILES) {
+  const active = activeLinkUploads.get(token) || 0;
+  if (count + active >= LINK_MAX_AUDIO_FILES) {
     return res.status(429).json({ error: 'Es wurden schon zu viele Audio-Dateien hochgeladen. Bitte melde dich bei der Technik.' });
   }
+  activeLinkUploads.set(token, active + 1);
+  res.once('close', () => {
+    const remaining = (activeLinkUploads.get(token) || 1) - 1;
+    if (remaining > 0) activeLinkUploads.set(token, remaining);
+    else activeLinkUploads.delete(token);
+  });
   next();
 };
 
-app.post('/api/pinnwand/:token/audio', resolvePinnwandLink, limitLinkAudioFiles, audioUpload.single('audio'), (req, res) => {
+app.post('/api/pinnwand/:token/audio', resolvePinnwandLink, requireFreeDisk, limitLinkAudioFiles, audioUpload.single('audio'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Keine Audio-Datei hochgeladen' });
   }
@@ -1196,7 +1220,7 @@ app.get('/api/sitzung/:id/notfall-export', (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
   res.send(zipBuffer);
 });
-app.post('/api/sitzung/import-zip', zipUpload.single('archive'), (req, res) => {
+app.post('/api/sitzung/import-zip', requireFreeDisk, zipUpload.single('archive'), (req, res) => {
   if (!req.file?.buffer) {
     return res.status(400).json({ error: 'Keine ZIP-Datei hochgeladen' });
   }
