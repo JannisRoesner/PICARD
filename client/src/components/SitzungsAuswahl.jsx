@@ -5,6 +5,7 @@ import axios from 'axios';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTheme } from '../context/ThemeContext';
 import PasswordChangeDialog from './PasswordChangeDialog';
+import HelferPinDialog from './HelferPinDialog';
 
 const Container = styled.div`
   max-width: 1200px;
@@ -263,6 +264,7 @@ function SitzungsAuswahl() {
   const [renameId, setRenameId] = useState(null);
   const [renameName, setRenameName] = useState('');
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
+  const [showPinDialog, setShowPinDialog] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notfallExporting, setNotfallExporting] = useState(false);
   const fileInputRef = useRef();
@@ -643,6 +645,13 @@ function SitzungsAuswahl() {
           </Button>
           <Button 
             className="secondary" 
+            onClick={() => setShowPinDialog(true)}
+            title="PIN für Elferrat, Kulissen, Sitzungsablauf und SPOCK2"
+          >
+            🔑 Helfer-PIN
+          </Button>
+          <Button 
+            className="secondary" 
             onClick={refreshSitzungen}
             disabled={loading}
           >
@@ -814,6 +823,10 @@ function SitzungsAuswahl() {
 
       {showPasswordDialog && (
         <PasswordChangeDialog onClose={() => setShowPasswordDialog(false)} />
+      )}
+
+      {showPinDialog && (
+        <HelferPinDialog onClose={() => setShowPinDialog(false)} />
       )}
     </Container>
   );

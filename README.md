@@ -92,7 +92,9 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 ![](/Screenshot9.png)
 - **Passwortschutz**: Sensible Ansichten (Startseite, Moderation, Technik, Programm-bearbeiten, Drucken) erfordern Authentifizierung
 - **Session-basierte Authentifizierung**: SQLite-gestützte Sessions, gültig bis 30 Tage nach der letzten Nutzung
-- **Öffentliche Ansichten**: Zettel-API und Anzeige-Ansichten (Elferrat, Kulissen, Sitzungsablauf, Programmansicht) bleiben ohne Login zugänglich
+- **Helfer-PIN**: Zettel-Chat, Elferrat, Kulissen und Sitzungsablauf sind mit einer PIN geschützt (Verwaltung → Helfer-PIN). Jedes Gerät merkt sie sich dauerhaft, bis die PIN geändert wird. Ohne gesetzte PIN bleiben sie offen
+- **SPOCK2**: schickt die PIN im Header `X-Helfer-Pin`
+- **Öffentliche Ansicht**: Die Programmansicht bleibt ohne Login zugänglich
 - **Passwort-Verwaltung**: Initiales Passwort über Umgebungsvariable `ADMIN_PASSWORD`. Ohne Vorgabe wird ein zufälliges Passwort erzeugt und einmalig ins Server-Log geschrieben. Ein Passwortwechsel meldet alle anderen Geräte ab
 - **Schutz vor Angriffen**: Begrenzte Login-Versuche und Nachrichten pro Adresse, Content-Security-Policy; Namenslisten und Moderationstexte nur mit Login
 - **Reverse Proxy**: HTTPS über einen vorgeschalteten Proxy (z.B. Nginx Proxy Manager). `TRUST_PROXY` gibt die Anzahl der Proxys an (Standard: 1). Port 5000 sollte nicht direkt aus dem Internet erreichbar sein

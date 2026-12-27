@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { useLiveSync } from '../hooks/useLiveSync';
 
 const AuthContext = createContext();
 
@@ -13,23 +14,38 @@ export function useAuth() {
 
 export function AuthProvider({ children }) {
   const [authenticated, setAuthenticated] = useState(false);
+  const [helfer, setHelfer] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // Ist der Server nicht erreichbar, bleibt der bisherige Stand erhalten, damit ein
+  // Netzaussetzer niemanden auf den Login wirft.
   const checkAuth = async () => {
     try {
       const response = await axios.get('/api/auth/status');
       setAuthenticated(response.data.authenticated);
+      setHelfer(response.data.helfer);
+      setLoading(false);
+      return true;
     } catch (error) {
       console.error('Auth-Status-Check fehlgeschlagen:', error);
-      setAuthenticated(false);
-    } finally {
-      setLoading(false);
+      return false;
     }
   };
 
   useEffect(() => {
-    checkAuth();
+    let retry;
+    let stopped = false;
+    const start = async () => {
+      if (!(await checkAuth()) && !stopped) retry = setTimeout(start, 3000);
+    };
+    start();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+    };
   }, []);
+
+  useLiveSync(checkAuth);
 
   // Läuft die Anmeldung ab, antwortet der Server mit 401. Dann wieder den
   // Login-Dialog zeigen, statt dass Speichern still fehlschlägt.
@@ -38,7 +54,10 @@ export function AuthProvider({ children }) {
       (response) => response,
       (error) => {
         const url = error?.config?.url || '';
-        if (error?.response?.status === 401 && !url.startsWith('/api/auth/')) {
+        if (error?.response?.data?.pinErforderlich) {
+          setHelfer(false);
+          setAuthenticated(false);
+        } else if (error?.response?.status === 401 && !url.startsWith('/api/auth/')) {
           setAuthenticated(false);
         }
         return Promise.reject(error);
@@ -71,6 +90,20 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const loginHelfer = async (pin) => {
+    try {
+      await axios.post('/api/auth/helfer', { pin });
+      setHelfer(true);
+      reconnectSocket();
+      return { success: true };
+    } catch (error) {
+      return {
+        success: false,
+        error: error.response?.data?.error || 'Der Server ist gerade nicht erreichbar.'
+      };
+    }
+  };
+
   const logout = async () => {
     try {
       await axios.post('/api/auth/logout');
@@ -97,8 +130,10 @@ export function AuthProvider({ children }) {
 
   const value = {
     authenticated,
+    helfer,
     loading,
     login,
+    loginHelfer,
     logout,
     changePassword,
     checkAuth

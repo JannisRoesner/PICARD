@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext, useRef } from 'react';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
@@ -419,14 +420,21 @@ function KulissenView() {
     return () => cancelAnimationFrame(frame);
   }, [activeProgrammpunkt?.id, loading]);
 
+  useLiveSync(() => {
+    if (!aktiveSitzung) return;
+    socket.emit('joinSitzung', aktiveSitzung);
+    loadSitzung();
+    loadZettelHistorie();
+  }, 30000);
+
   const loadSitzung = async () => {
     try {
-      setLoading(true);
       const response = await axios.get(`/api/sitzung/${aktiveSitzung}`);
       setSitzung(response.data);
       setError(null);
     } catch (err) {
-      setError('Fehler beim Laden der Sitzung');
+      // Beim Nachladen die bisherige Anzeige behalten
+      setError(sitzung ? null : 'Fehler beim Laden der Sitzung');
       console.error('Fehler beim Laden der Sitzung:', err);
     } finally {
       setLoading(false);
@@ -442,7 +450,6 @@ function KulissenView() {
       setZettelHistorie(sorted);
     } catch (err) {
       console.error('Fehler beim Laden der Zettel-Historie:', err);
-      setZettelHistorie([]);
     }
   };
 

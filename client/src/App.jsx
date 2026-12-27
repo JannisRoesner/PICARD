@@ -23,6 +23,9 @@ import { TimerProvider } from './context/TimerContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import HelferRoute from './components/HelferRoute';
+import { keepSocketAlive } from './utils/keepSocketAlive';
+import './utils/httpRetry';
 
 const AppContainer = styled.div`
   min-height: 100vh;
@@ -47,11 +50,18 @@ function App() {
 
   useEffect(() => {
     // Socket.IO Verbindung - verwende relative URL für Produktion
-    const newSocket = io();
+    // WebSocket zuerst: baut immer eine frische Verbindung auf und ist nach einem
+    // Funkloch schneller zurück. Ohne WebSocket geht es per Polling weiter.
+    const newSocket = io({ transports: ['websocket', 'polling'], tryAllTransports: true, timeout: 6000 });
     setSocket(newSocket);
     
     // Socket global verfügbar machen für Timer-Synchronisation
     window.socket = newSocket;
+    const stopKeepAlive = keepSocketAlive(newSocket);
+
+    let connectedBefore = false;
+    let retryTimer = null;
+    let stopped = false;
 
     // Lade initiale Daten
     const loadInitialData = async () => {
@@ -64,10 +74,10 @@ function App() {
         setSitzungen(sitzungenRes.data);
         setAktiveSitzung(aktiveSitzungRes.data.aktiveSitzung);
       } catch (error) {
+        // Bisherigen Stand behalten und es gleich noch einmal versuchen.
         console.error('Fehler beim Laden der Daten:', error);
-        // Setze leere Arrays als Fallback
-        setSitzungen([]);
-        setAktiveSitzung(null);
+        clearTimeout(retryTimer);
+        if (!stopped) retryTimer = setTimeout(loadInitialData, 5000);
       } finally {
         setLoading(false);
       }
@@ -78,6 +88,9 @@ function App() {
     // Socket Event Listeners
     newSocket.on('connect', () => {
       console.log('Socket.IO verbunden');
+      // Verpasste Änderungen nachholen, z.B. eine andere aktive Sitzung
+      if (connectedBefore) loadInitialData();
+      connectedBefore = true;
     });
 
     newSocket.on('disconnect', () => {
@@ -129,6 +142,9 @@ function App() {
     });
 
     return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      stopKeepAlive();
       newSocket.close();
     };
   }, []);
@@ -143,8 +159,8 @@ function App() {
 
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <SocketContext.Provider value={socket}>
+      <SocketContext.Provider value={socket}>
+        <AuthProvider>
           <SitzungContext.Provider value={{ aktiveSitzung, setAktiveSitzung, sitzungen, setSitzungen }}>
             <TimerProvider>
               <Router>
@@ -155,10 +171,10 @@ function App() {
                     <Route path="/moderation" element={<ProtectedRoute><ModeratorView /></ProtectedRoute>} />
                     <Route path="/technik" element={<ProtectedRoute><TechnikView /></ProtectedRoute>} />
                     <Route path="/programm-bearbeiten" element={<ProtectedRoute><ProgrammBearbeiten /></ProtectedRoute>} />
-                    <Route path="/sitzungsablauf" element={<Sitzungsablauf />} />
+                    <Route path="/sitzungsablauf" element={<HelferRoute><Sitzungsablauf /></HelferRoute>} />
                     <Route path="/programmansicht" element={<Programmansicht />} />
-                    <Route path="/kulissen" element={<KulissenView />} />
-                    <Route path="/elferrat" element={<ElferratView />} />
+                    <Route path="/kulissen" element={<HelferRoute><KulissenView /></HelferRoute>} />
+                    <Route path="/elferrat" element={<HelferRoute><ElferratView /></HelferRoute>} />
                     <Route path="/drucken" element={<ProtectedRoute><DruckenView /></ProtectedRoute>} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
@@ -166,8 +182,8 @@ function App() {
               </Router>
             </TimerProvider>
           </SitzungContext.Provider>
-        </SocketContext.Provider>
-      </AuthProvider>
+        </AuthProvider>
+      </SocketContext.Provider>
     </ThemeProvider>
   );
 }
