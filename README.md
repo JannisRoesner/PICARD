@@ -201,7 +201,10 @@ node server.js
 - **Intuitive Navigation**: Klare Struktur und einfache Bedienung
 
 ## 📝 Changelog
-### Version 5.3.1 (Aktuell)
+### Version 5.3.2 (Aktuell)
+- **Überlastungsschutz**: Viele gleichzeitige Login-Versuche halten die Seite nicht mehr an, und auch mit Helfer-PIN sind höchstens 300 Zettel pro Minute und Anschluss möglich
+
+### Version 5.3.1
 - **Sicherheit**: Andere Seiten unter derselben Hauptdomain können PICARD nicht mehr über eine angemeldete Person fernsteuern, und die Grenze von 200 Zetteln pro Pinnwand-Link lässt sich nicht mehr umgehen
 
 ### Version 5.3.0

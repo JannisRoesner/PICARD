@@ -337,6 +337,27 @@ const getClientKey = (req) => {
 const loginLimiter = createRateLimiter(10, 5 * 60 * 1000);
 // Alle Geräte im Saal teilen sich oft eine Adresse, daher großzügig.
 const zettelLimiter = createRateLimiter(60, 60 * 1000);
+// Mit PIN deutlich mehr. Nur gegen eine Flut, die alle Ansichten ausbremsen würde.
+const zettelLimiterMitPin = createRateLimiter(300, 60 * 1000);
+
+// Passwort-Prüfungen belegen dieselben Threads wie Dateizugriffe. Viele gleichzeitige
+// Login-Versuche von verschiedenen Adressen würden sonst die ganze Seite anhalten.
+// Daher immer nur eine Prüfung auf einmal. Liefert null, wenn zu viele warten.
+const MAX_WAITING_LOGINS = 20;
+let waitingLogins = 0;
+let lastPasswordCheck = Promise.resolve();
+
+const comparePassword = async (password, hash) => {
+  if (waitingLogins >= MAX_WAITING_LOGINS) return null;
+  waitingLogins += 1;
+  const check = lastPasswordCheck.then(() => bcrypt.compare(password, hash));
+  lastPasswordCheck = check.catch(() => {});
+  try {
+    return await check;
+  } finally {
+    waitingLogins -= 1;
+  }
+};
 
 // Zählt nur verschiedene falsche PINs: Ein Gerät, das immer wieder dieselbe veraltete
 // PIN schickt (z.B. SPOCK2), sperrt so nicht die anderen Geräte im selben Netz.
@@ -385,15 +406,16 @@ const requireHelfer = (req, res, next) => {
   next();
 };
 
-// Die Mengenbegrenzung gilt nur, solange der Chat ohne PIN für alle offen ist.
-const limitPublicZettel = (req, res, next) => {
-  if (req.session?.authenticated || getHelferPin()) return next();
+// Ohne PIN ist der Chat für alle offen, dann gilt die engere Grenze.
+const limitZettel = (req, res, next) => {
+  if (req.session?.authenticated) return next();
+  const limiter = getHelferPin() ? zettelLimiterMitPin : zettelLimiter;
   const key = getClientKey(req);
-  if (zettelLimiter.isBlocked(key)) {
-    res.set('Retry-After', String(zettelLimiter.retryAfter(key)));
+  if (limiter.isBlocked(key)) {
+    res.set('Retry-After', String(limiter.retryAfter(key)));
     return res.status(429).json({ error: 'Zu viele Nachrichten. Bitte kurz warten.' });
   }
-  zettelLimiter.hit(key);
+  limiter.hit(key);
   next();
 };
 
@@ -605,7 +627,12 @@ app.post('/api/auth/login', async (req, res) => {
 
   // Schon vor der Prüfung zählen, damit gleichzeitige Versuche die Sperre nicht umgehen.
   loginLimiter.hit(clientKey);
-  const isValid = await bcrypt.compare(password, storedHash);
+  const isValid = await comparePassword(password, storedHash);
+  if (isValid === null) {
+    loginLimiter.undo(clientKey);
+    res.set('Retry-After', '5');
+    return res.status(503).json({ error: 'Gerade melden sich zu viele gleichzeitig an. Bitte gleich noch einmal versuchen.' });
+  }
   
   if (!isValid) {
     return res.status(401).json({ error: 'Falsches Passwort' });
@@ -1352,7 +1379,7 @@ const ZETTEL_MAX_LENGTH = 2000;
 const ZETTEL_TYPES = new Set(['anModeration', 'anTechnik', 'anKulissen', 'anKueche', 'anAlle']);
 const ZETTEL_PRIORITIES = new Set(['normal', 'wichtig', 'dringend']);
 
-app.post('/api/sitzung/:id/zettel', requireHelfer, limitPublicZettel, (req, res) => {
+app.post('/api/sitzung/:id/zettel', requireHelfer, limitZettel, (req, res) => {
   const { text, type, priority, sender } = req.body || {};
   if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'Text ist erforderlich' });
@@ -1379,7 +1406,7 @@ app.post('/api/sitzung/:id/zettel', requireHelfer, limitPublicZettel, (req, res)
   });
 });
 
-app.delete('/api/sitzung/:id/zettel/:zettelId', requireHelfer, limitPublicZettel, (req, res) => {
+app.delete('/api/sitzung/:id/zettel/:zettelId', requireHelfer, limitZettel, (req, res) => {
   const ok = db.closeZettel(req.params.id, req.params.zettelId);
   if (!ok) {
     return res.status(404).json({ error: 'Zettel nicht gefunden' });
