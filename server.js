@@ -103,7 +103,26 @@ const app = express();
 const server = createServer(app);
 // Oberfläche und API laufen auf derselben Adresse (in der Entwicklung über den Vite-Proxy),
 // daher keine CORS-Freigabe für fremde Webseiten.
-const io = new SocketIOServer(server);
+// Der Browser schickt das Login-Cookie auch mit, wenn eine andere Seite unter derselben
+// Hauptdomain (z.B. die Vereinsseite) die Anfrage auslöst, und Live-Verbindungen kennen gar
+// keine CORS-Sperre. Daher hier selbst prüfen, ob die Anfrage von PICARD kommt.
+// Programme wie SPOCK2 senden keinen Origin-Header und sind nicht betroffen.
+const isFromForeignSite = (req) => {
+  const { origin, host } = req.headers;
+  if (!origin || !host) return false;
+  try {
+    const ownName = new URL(`http://${host}`).hostname;
+    // Reicht der Proxy nur einen internen Namen oder eine IP weiter, ist kein Vergleich möglich.
+    if (!/\.[a-z][a-z0-9-]*$/i.test(ownName)) return false;
+    return new URL(origin).hostname !== ownName;
+  } catch {
+    return true;
+  }
+};
+
+const io = new SocketIOServer(server, {
+  allowRequest: (req, callback) => callback(null, !isFromForeignSite(req))
+});
 
 // Hinter einem Reverse Proxy (z.B. Nginx Proxy Manager) steht die echte Adresse des
 // Besuchers in X-Forwarded-For. TRUST_PROXY ist die Anzahl der Proxys davor.
@@ -134,6 +153,13 @@ app.use((req, res, next) => {
   // Suchmaschinen sollen nichts indizieren. Bewusst keine robots.txt-Sperre: Sonst lesen
   // sie diesen Header nicht und könnten die Adresse trotzdem aufführen.
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
+app.use((req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && isFromForeignSite(req)) {
+    return res.status(403).json({ error: 'Anfrage von einer fremden Seite abgelehnt' });
+  }
   next();
 });
 
@@ -997,6 +1023,11 @@ app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, (req, res) => {
     }
   }
   const nextNotes = keepUnseenNotes(existing, sanitized, pinboardSeenIds);
+  // Auch zusammen mit den behaltenen Zetteln gilt die Grenze, sonst wächst die Pinnwand
+  // mit jeder Anfrage weiter. Weniger werden darf es immer.
+  if (nextNotes.length > LINK_MAX_NOTES && nextNotes.length > existing.length) {
+    return res.status(400).json({ error: `Auf die Pinnwand passen höchstens ${LINK_MAX_NOTES} Zettel.` });
+  }
 
   // Audio-Dateien gelöschter Zettel mit entfernen (nur aus diesem Programmpunkt).
   const keptAudio = new Set(nextNotes.map(n => n?.audioStoragePath).filter(Boolean));
