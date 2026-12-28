@@ -98,6 +98,7 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 - **Passwort-Verwaltung**: Initiales Passwort über Umgebungsvariable `ADMIN_PASSWORD`. Ohne Vorgabe wird ein zufälliges Passwort erzeugt und einmalig ins Server-Log geschrieben. Ein Passwortwechsel meldet alle anderen Geräte ab
 - **Schutz vor Angriffen**: Begrenzte Login-Versuche und Nachrichten pro Adresse, Content-Security-Policy; Namenslisten und Moderationstexte nur mit Login
 - **Reverse Proxy**: HTTPS über einen vorgeschalteten Proxy (z.B. Nginx Proxy Manager). `TRUST_PROXY` gibt die Anzahl der Proxys an (Standard: 1). Port 5000 sollte nicht direkt aus dem Internet erreichbar sein
+- **Datenschutz und Impressum**: Datenschutzseite unter `/datenschutz` (ohne Login). Impressum-Link, Verantwortlicher, Hosting und Speicherdauer werden unter Verwaltung → Rechtliches eingetragen und stehen nicht im Code. Wer ändert, was PICARD speichert, muss den Text in `client/src/components/Datenschutz.jsx` anpassen
 - **Export/Import**: Sitzungs-Export als ZIP mit allen Daten und Audio-Dateien
 
 ## 🗄️ Datenhaltung
@@ -188,6 +189,8 @@ node server.js
 - `POST /api/sitzung/:id/zettel` - Zettel erstellen
 - `DELETE /api/sitzung/:id/zettel/:zettelId` - Zettel schließen (Historie bleibt erhalten)
 - `POST /api/sitzung/:id/programmpunkt/:punktId/pinboard-audio` - Audio-Datei zum Pinboard hochladen
+- `GET /api/rechtliches` - Impressum-Link und Angaben der Datenschutzseite abrufen (ohne Login)
+- `PUT /api/rechtliches` - Angaben ändern (nur mitgeschickte Felder)
 - `POST /api/auth/login` - Anmeldung mit Passwort
 - `POST /api/auth/logout` - Abmeldung
 - `GET /api/auth/status` - Authentifizierungsstatus prüfen
@@ -201,7 +204,11 @@ node server.js
 - **Intuitive Navigation**: Klare Struktur und einfache Bedienung
 
 ## 📝 Changelog
-### Version 5.3.2 (Aktuell)
+### Version 5.4.0 (Aktuell)
+- **Datenschutz und Impressum**: Datenschutzseite unter `/datenschutz` und Impressum-Link; die Angaben zum Betreiber werden unter Verwaltung → Rechtliches eingetragen
+- **Keine Google-Schriften mehr**: Die Schriften liegen auf dem eigenen Server
+
+### Version 5.3.2
 - **Überlastungsschutz**: Viele gleichzeitige Login-Versuche halten die Seite nicht mehr an, und auch mit Helfer-PIN sind höchstens 300 Zettel pro Minute und Anschluss möglich
 
 ### Version 5.3.1

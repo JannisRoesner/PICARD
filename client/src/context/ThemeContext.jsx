@@ -30,8 +30,8 @@ const theme = {
     card: 'linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%)' // Dunkle Karten
   },
   fonts: {
-    primary: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
-    monospace: 'JetBrains Mono, Consolas, monospace'
+    primary: '"Inter Variable", -apple-system, BlinkMacSystemFont, sans-serif',
+    monospace: '"JetBrains Mono Variable", Consolas, monospace'
   },
   logo: {
     src: '/bildmarke.png', // Nur die Bildmarke

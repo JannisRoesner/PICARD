@@ -7,6 +7,7 @@ import { useTimer } from '../context/TimerContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import Logo from './Logo';
+import RechtlicheLinks from './RechtlicheLinks';
 
 const NavContainer = styled.nav`
   background: ${props => props.theme?.colors?.navBackground || props.theme?.gradients?.primary || 'linear-gradient(90deg, #1a1a1a 0%, #2d2d2d 100%)'};
@@ -189,6 +190,11 @@ const NavLink = styled(Link)`
   transition: all 0.2s ease;
   background: ${props => props.active ? `${props.theme?.colors?.navActive || props.theme?.colors?.primary || '#ff6b35'}20` : 'transparent'};
 
+  @media (max-width: 1360px) {
+    padding: 8px 5px;
+    font-size: 0.95rem;
+  }
+
   &:hover {
     background: ${props => props.theme?.colors?.navActive || props.theme?.colors?.primary || '#ff6b35'}20;
     color: ${props => props.theme?.colors?.navActive || props.theme?.colors?.primary || '#ff6b35'};
@@ -201,6 +207,10 @@ const StatusIndicator = styled.div`
   gap: 15px;
   font-size: 0.9rem;
   flex-shrink: 0;
+
+  @media (max-width: 1360px) {
+    gap: 10px;
+  }
 
   @media (max-width: 1180px) {
     margin-left: auto;
@@ -396,6 +406,10 @@ function Navigation() {
           </HamburgerButton>
 
           <StatusIndicator>
+            <RechtlicheLinks
+              style={{ flexDirection: 'column', gap: '2px', fontSize: '0.7rem', color: '#ccc' }}
+              linkStyle={{ minHeight: 0, minWidth: 0, justifyContent: 'flex-start' }}
+            />
             <CurrentTime>{formatCurrentTime(currentTime)}</CurrentTime>
             {!isProgramView && (
               <>
@@ -506,6 +520,7 @@ function Navigation() {
             </div>
           </>
         )}
+        <RechtlicheLinks style={{ color: '#ccc' }} />
       </MobileNavLinks>
     </>
   );

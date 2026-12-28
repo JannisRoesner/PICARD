@@ -24,5 +24,7 @@ export default defineConfig({
   build: {
     outDir: 'build',
     sourcemap: false,
+    // Eingebettete Schriften (data:) würde die Content-Security-Policy blockieren.
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
   },
 });

@@ -134,8 +134,8 @@ app.disable('x-powered-by');
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self'",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "connect-src 'self' ws: wss:",
@@ -262,6 +262,8 @@ const PUBLIC_API_ROUTES = [
   // Zettel/Chat zwischen Elferrat, Kulisse, Moderation und Technik (mit Helfer-PIN)
   { methods: ['GET', 'POST'], pattern: /^\/api\/sitzung\/[^/]+\/zettel$/ },
   { methods: ['DELETE'], pattern: /^\/api\/sitzung\/[^/]+\/zettel\/[^/]+$/ },
+  // Impressum-Link und Datenschutz-Angaben; das Ändern verlangt den Login
+  { methods: ['GET'], pattern: /^\/api\/rechtliches$/ },
   // Prüfen Login und PIN selbst
   { methods: ['GET', 'POST', 'PUT'], pattern: /^\/api\/auth\// },
   { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio))?$/ }
@@ -701,6 +703,51 @@ app.put('/api/auth/helfer-pin', requireAuth, (req, res) => {
     io.sockets.sockets.forEach((socket) => socket.conn.close());
   }
   res.json({ success: true });
+});
+
+// Impressum-Link und Angaben zum Betreiber für die Datenschutzseite, in der Verwaltung
+// einstellbar und öffentlich lesbar. Leer heißt: nicht anzeigen.
+const RECHTLICHE_TEXTE = ['verantwortlicher', 'hosting', 'speicherdauer'];
+const RECHTLICHER_TEXT_MAX_LENGTH = 1000;
+const getRechtliches = () => Object.fromEntries(
+  ['impressumUrl', ...RECHTLICHE_TEXTE].map(key => [key, db.getSetting(key) || ''])
+);
+
+app.get('/api/rechtliches', (req, res) => {
+  res.json(getRechtliches());
+});
+
+// Nur http(s), damit kein javascript:-Link auf den öffentlichen Seiten landet.
+const parseWebUrl = (value) => {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+// Ändert nur mitgeschickte Felder. Erst alles prüfen, dann speichern.
+app.put('/api/rechtliches', requireAuth, (req, res) => {
+  const changes = {};
+  const { impressumUrl } = req.body || {};
+  if (impressumUrl !== undefined) {
+    const isText = typeof impressumUrl === 'string' && impressumUrl.length <= 500;
+    changes.impressumUrl = isText && !impressumUrl.trim() ? '' : (isText ? parseWebUrl(impressumUrl.trim()) : null);
+    if (changes.impressumUrl === null) {
+      return res.status(400).json({ error: 'Bitte einen vollständigen Link angeben, der mit https:// beginnt.' });
+    }
+  }
+  for (const key of RECHTLICHE_TEXTE) {
+    const value = req.body?.[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' || value.length > RECHTLICHER_TEXT_MAX_LENGTH) {
+      return res.status(400).json({ error: `Texte dürfen höchstens ${RECHTLICHER_TEXT_MAX_LENGTH} Zeichen lang sein.` });
+    }
+    changes[key] = value.trim();
+  }
+  Object.entries(changes).forEach(([key, value]) => db.setSetting(key, value));
+  res.json(getRechtliches());
 });
 
 app.post('/api/auth/change-password', async (req, res) => {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../context/AuthContext';
+import RechtlicheLinks from './RechtlicheLinks';
 import './LoginDialog.css';
 
 function LoginDialog({ onSuccess }) {
@@ -75,6 +76,7 @@ function LoginDialog({ onSuccess }) {
             ← Zu öffentlichen Bereichen
           </button>
         </div>
+        <RechtlicheLinks style={{ color: '#666', marginTop: '0.5rem' }} />
       </div>
     </div>
   );

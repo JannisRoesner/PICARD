@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import RechtlicheLinks from './RechtlicheLinks';
 import './LoginDialog.css';
 
 // Schützt die Helfer-Ansichten mit der Helfer-PIN. Ohne gesetzte PIN bleiben sie offen.
@@ -54,6 +55,7 @@ function PinDialog() {
             {loading ? 'Prüfe...' : 'Weiter'}
           </button>
         </form>
+        <RechtlicheLinks style={{ color: '#666', marginTop: '1rem' }} />
       </div>
     </div>
   );

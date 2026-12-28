@@ -3,6 +3,7 @@ import styled from 'styled-components';
 import axios from 'axios';
 import Pinboard from './Pinboard';
 import GastPinnwandHilfe from './GastPinnwandHilfe';
+import RechtlicheLinks from './RechtlicheLinks';
 
 // Seite für Mitwirkende, die über einen Link ohne Login kommen.
 // Zeigt nur die Pinnwand des einen Programmpunkts, zu dem der Link gehört.
@@ -156,6 +157,7 @@ export default function GastPinnwand() {
           Vielleicht wurde er beim Kopieren abgeschnitten oder durch einen neuen Link ersetzt.
           Bitte frag bei der Person nach, die dir den Link geschickt hat.
         </div>
+        <RechtlicheLinks style={{ color: '#aaa' }} />
       </Centered>
     );
   }
@@ -194,6 +196,7 @@ export default function GastPinnwand() {
           } : prev)}
         />
       </BoardArea>
+      <RechtlicheLinks style={{ color: '#aaa', fontSize: '0.75rem', paddingBottom: '4px' }} linkStyle={{ minHeight: '24px' }} />
       {error === 'netz' && (
         <div style={{ background: '#7f1d1d', color: '#fff', padding: '8px 14px', fontWeight: 'bold' }}>
           Keine Verbindung zum Server. Bitte Internet prüfen – neue Eingaben werden sonst nicht gespeichert.

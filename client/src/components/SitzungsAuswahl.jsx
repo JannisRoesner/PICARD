@@ -6,6 +6,7 @@ import { SitzungContext } from '../context/SitzungContext';
 import { useTheme } from '../context/ThemeContext';
 import PasswordChangeDialog from './PasswordChangeDialog';
 import HelferPinDialog from './HelferPinDialog';
+import RechtlichesDialog from './RechtlichesDialog';
 
 const Container = styled.div`
   max-width: 1200px;
@@ -265,6 +266,7 @@ function SitzungsAuswahl() {
   const [renameName, setRenameName] = useState('');
   const [showPasswordDialog, setShowPasswordDialog] = useState(false);
   const [showPinDialog, setShowPinDialog] = useState(false);
+  const [showRechtlichesDialog, setShowRechtlichesDialog] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notfallExporting, setNotfallExporting] = useState(false);
   const fileInputRef = useRef();
@@ -652,6 +654,13 @@ function SitzungsAuswahl() {
           </Button>
           <Button 
             className="secondary" 
+            onClick={() => setShowRechtlichesDialog(true)}
+            title="Impressum-Link und Angaben für die Datenschutzseite"
+          >
+            ⚖️ Rechtliches
+          </Button>
+          <Button 
+            className="secondary" 
             onClick={refreshSitzungen}
             disabled={loading}
           >
@@ -827,6 +836,10 @@ function SitzungsAuswahl() {
 
       {showPinDialog && (
         <HelferPinDialog onClose={() => setShowPinDialog(false)} />
+      )}
+
+      {showRechtlichesDialog && (
+        <RechtlichesDialog onClose={() => setShowRechtlichesDialog(false)} />
       )}
     </Container>
   );

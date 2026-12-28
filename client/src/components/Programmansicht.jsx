@@ -5,6 +5,7 @@ import { SocketContext } from '../context/SocketContext';
 import { useLiveSync } from '../hooks/useLiveSync';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
+import RechtlicheLinks from './RechtlicheLinks';
 
 const Container = styled.div`
   max-width: 100%;
@@ -185,6 +186,7 @@ function Programmansicht() {
         Keine aktive Sitzung ausgewählt.
         <br />
         Bitte wählen Sie zuerst eine Sitzung aus.
+        <RechtlicheLinks style={{ color: '#888', marginTop: '32px' }} />
       </NoSitzungMessage>
     );
   }
@@ -219,6 +221,7 @@ function Programmansicht() {
           </ProgramItem>
         ))}
       </ProgramList>
+      <RechtlicheLinks style={{ color: '#888', padding: '24px 0 12px' }} />
     </Container>
   );
 }
