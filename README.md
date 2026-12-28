@@ -201,7 +201,10 @@ node server.js
 - **Intuitive Navigation**: Klare Struktur und einfache Bedienung
 
 ## 📝 Changelog
-### Version 5.3.0 (Aktuell)
+### Version 5.3.1 (Aktuell)
+- **Sicherheit**: Andere Seiten unter derselben Hauptdomain können PICARD nicht mehr über eine angemeldete Person fernsteuern, und die Grenze von 200 Zetteln pro Pinnwand-Link lässt sich nicht mehr umgehen
+
+### Version 5.3.0
 - **Helfer-PIN**: Zettel-Chat, Elferrat, Kulissen und Sitzungsablauf lassen sich mit einer PIN schützen, die sich jedes Gerät dauerhaft merkt
 - **Ausfallsichere Verbindung**: Alle Ansichten verbinden sich nach Funklöchern, Standby und Server-Neustarts neu und holen Verpasstes nach
 - **Sicherheit**: Login-Pflicht im Server, begrenzte Login-Versuche, Namen und Texte nur mit Login, keine Code-Ausführung über Zettel in der Druckansicht, Content-Security-Policy, aktualisierte Abhängigkeiten
