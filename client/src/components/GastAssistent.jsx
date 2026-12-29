@@ -6,7 +6,7 @@ import styled from 'styled-components';
 // Bewusst einfache Sprache und große Knöpfe, auch für Leute ohne Vorwissen.
 
 export const SCHRITTE = [
-  { key: 'personen', name: 'Ansprechpartner' },
+  { key: 'personen', name: 'Trainer und Betreuer' },
   { key: 'namen', name: 'Wer steht auf der Bühne?' },
   { key: 'einzug', name: 'Einmarsch' },
   { key: 'musik', name: 'Musik für den Auftritt' },
@@ -380,7 +380,7 @@ export const getAufgaben = (p) => {
   return [
     {
       key: 'personen',
-      titel: 'Ansprechpartner',
+      titel: 'Trainer und Betreuer',
       done: !!(p.trainer && p.betreuer),
       text: p.trainer || p.betreuer ? [p.trainer, p.betreuer].filter(Boolean).join(' · ') : 'Trainer und Betreuer fehlen noch'
     },
@@ -467,7 +467,7 @@ export function Begruessung() {
         <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
           <li>die Namen aller, die auf der Bühne stehen</li>
           <li>eure Musik als Datei (z.B. MP3)</li>
-          <li>wer euch trainiert und wer euch am Abend betreut</li>
+          <li>wer euch trainiert und wer eure Gruppe betreut</li>
         </ul>
       </Box>
       <P $muted>
@@ -477,7 +477,7 @@ export function Begruessung() {
   );
 }
 
-/* ---------- Schritt 1: Ansprechpartner ---------- */
+/* ---------- Schritt 1: Trainer und Betreuer ---------- */
 
 export function SchrittPersonen({ programmpunkt, speichern }) {
   const [trainer, setTrainer] = useState(programmpunkt.trainer || '');
@@ -500,7 +500,7 @@ export function SchrittPersonen({ programmpunkt, speichern }) {
 
   return (
     <Stack>
-      <H1>Wer kümmert sich um eure Gruppe?</H1>
+      <H1>Wer trainiert und betreut eure Gruppe?</H1>
       <Field>
         <Label htmlFor="g-trainer">Trainer oder Trainerin</Label>
         <Hint>Wer hat den Auftritt mit euch eingeübt?</Hint>
@@ -508,10 +508,10 @@ export function SchrittPersonen({ programmpunkt, speichern }) {
       </Field>
       <Field>
         <Label htmlFor="g-betreuer">Betreuer oder Betreuerin</Label>
-        <Hint>Wer ist am Abend hinter der Bühne bei euch und für uns ansprechbar?</Hint>
+        <Hint>Wer kümmert sich das ganze Jahr über um eure Gruppe, also nicht nur heute Abend?</Hint>
         <Input id="g-betreuer" value={betreuer} maxLength={100} placeholder="z.B. Tom Becker" onChange={e => aendern('betreuer', e.target.value, setBetreuer)} />
       </Field>
-      <Box $tone="gelb">Wofür? Die Moderation und das Team hinter der Bühne sehen diese Namen im Ablauf.</Box>
+      <Box $tone="gelb">Wofür? Die Moderation sieht diese Namen im Ablauf und kann sie bei eurem Auftritt nennen.</Box>
     </Stack>
   );
 }
