@@ -266,7 +266,7 @@ const PUBLIC_API_ROUTES = [
   { methods: ['GET'], pattern: /^\/api\/rechtliches$/ },
   // Prüfen Login und PIN selbst
   { methods: ['GET', 'POST', 'PUT'], pattern: /^\/api\/auth\// },
-  { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio))?$/ }
+  { methods: ['GET', 'PUT', 'POST'], pattern: /^\/api\/pinnwand\/[^/]+(\/(notes|audio|angaben))?$/ }
 ];
 
 // Express vergleicht Routen ohne Groß-/Kleinschreibung (/API/... trifft /api/...),
@@ -479,6 +479,20 @@ if (buildExists) {
 // Zettel lesen, anlegen, ändern, löschen und Musik hochladen.
 // ---------------------------------------------------------------------------
 const LINK_MAX_NOTES = 200;
+const LINK_AUDIO_ROLLEN = ['einzug', 'musik', 'auszug'];
+const ANGABEN_NOTE_ID = 'angaben-ton-licht';
+const ANGABEN_OPTIONEN = {
+  einzug: ['cd', 'kapelle', 'offen'],
+  musik: ['cd', 'kapelle', 'keine', 'offen'],
+  auszug: ['cd', 'kapelle', 'offen'],
+  mikrofon: ['keins', 'hand', 'headset', 'offen'],
+  licht: ['egal', 'hell', 'bunt', 'ruhig']
+};
+const ANGABEN_TEXTE = {
+  mikrofon: { keins: 'Kein Mikrofon', hand: 'Handmikrofon', headset: 'Headset (am Kopf)', offen: 'Wissen wir noch nicht' },
+  licht: { egal: 'Macht ihr, wie es passt', hell: 'Hell und freundlich', bunt: 'Bunt und bewegt', ruhig: 'Ruhig und stimmungsvoll' }
+};
+const linkWriteLimiter = createRateLimiter(120, 60 * 1000);
 const LINK_MAX_AUDIO_FILES = 60;
 const PINNWAND_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
 
@@ -555,6 +569,10 @@ const sanitizeLinkNote = (raw, existing, link) => {
     createdAt: existing?.createdAt || limitText(raw.createdAt, 40) || now,
     updatedAt: limitText(raw.updatedAt, 40) || now
   };
+  // Neue Zettel über den Link merken sich das, damit die Link-Seite eigene
+  // Nachrichten von denen der Technik unterscheiden kann. Angezeigt wird es nicht.
+  if (!existing) note.vonGruppe = true;
+  if (LINK_AUDIO_ROLLEN.includes(raw.rolle)) note.rolle = raw.rolle;
   if (type === 'text') {
     note.text = limitText(raw.text, 5000);
     return note;
@@ -795,6 +813,7 @@ const toVisibleProgrammpunkt = (req, p) => {
     notizen: authenticated ? p.notizen : '',
     dauer: p.dauer || 0,
     pinboardNotes: authenticated && Array.isArray(p.pinboardNotes) ? p.pinboardNotes : [],
+    angaben: authenticated && p.angaben ? p.angaben : {},
     buehne: p.buehne,
     erstellt: p.erstellt,
     nummer: p.nummer
@@ -912,6 +931,7 @@ app.put('/api/sitzung/:id/programmpunkt/:punktId', (req, res) => {
     notizen: updated.notizen,
     dauer: updated.dauer || 0,
     pinboardNotes: updated.pinboardNotes ? JSON.parse(updated.pinboardNotes) : [],
+    angaben: updated.angaben ? JSON.parse(updated.angaben) : {},
     buehne: updated.buehne,
     erstellt: updated.erstellt,
     nummer: updated.nummer
@@ -1067,8 +1087,99 @@ const toGastPinnwand = (sitzung, punkt) => ({
     name: punkt.name,
     typ: punkt.typ,
     nummer: punkt.nummer,
+    trainer: punkt.trainer || '',
+    betreuer: punkt.betreuer || '',
+    namensliste: Array.isArray(punkt.namensliste) ? punkt.namensliste : [],
+    einzugCD: !!punkt.einzugCD,
+    auszugCD: !!punkt.auszugCD,
+    angaben: punkt.angaben && typeof punkt.angaben === 'object' ? punkt.angaben : {},
     pinboardNotes: Array.isArray(punkt.pinboardNotes) ? punkt.pinboardNotes : []
   }
+});
+
+const limitLinkWrites = (req, res, next) => {
+  const key = req.pinnwandLink.token;
+  if (linkWriteLimiter.isBlocked(key)) {
+    res.set('Retry-After', String(linkWriteLimiter.retryAfter(key)));
+    return res.status(429).json({ error: 'Zu viele Änderungen auf einmal. Bitte kurz warten.' });
+  }
+  linkWriteLimiter.hit(key);
+  next();
+};
+
+const cleanName = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '');
+
+// Zettel „Ton und Licht“ auf der Pinnwand aus den Angaben der Gruppe pflegen,
+// damit die Technik alles an einem Ort sieht.
+const buildAngabenNote = (angaben, existingNote) => {
+  const zeilen = [];
+  if (angaben.mikrofon) zeilen.push(`Mikrofon: ${ANGABEN_TEXTE.mikrofon[angaben.mikrofon]}`);
+  if (angaben.licht) zeilen.push(`Licht: ${ANGABEN_TEXTE.licht[angaben.licht]}`);
+  if (angaben.sonstiges) zeilen.push(`Sonstiges: ${angaben.sonstiges}`);
+  if (!zeilen.length) return null;
+  const now = new Date().toISOString();
+  return {
+    x: 20, y: 20, width: 260, height: 170, zIndex: 1,
+    ...(existingNote || {}),
+    id: ANGABEN_NOTE_ID,
+    type: 'text',
+    vonGruppe: true,
+    title: 'Ton und Licht',
+    text: zeilen.join('\n'),
+    color: '#caffbf',
+    createdAt: existingNote?.createdAt || now,
+    updatedAt: now
+  };
+};
+
+app.put('/api/pinnwand/:token/angaben', resolvePinnwandLink, limitLinkWrites, (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const link = req.pinnwandLink;
+  const punkt = req.pinnwandProgrammpunkt;
+  const updates = {};
+  const angaben = { ...(punkt.angaben && typeof punkt.angaben === 'object' ? punkt.angaben : {}) };
+
+  if (body.trainer !== undefined) updates.trainer = cleanName(body.trainer);
+  if (body.betreuer !== undefined) updates.betreuer = cleanName(body.betreuer);
+  if (body.namensliste !== undefined) {
+    if (!Array.isArray(body.namensliste)) return res.status(400).json({ error: 'Ungültige Namensliste' });
+    updates.namensliste = body.namensliste.map(cleanName).filter(Boolean).slice(0, 100);
+  }
+  for (const [feld, erlaubt] of Object.entries(ANGABEN_OPTIONEN)) {
+    if (body[feld] === undefined) continue;
+    if (body[feld] === null || body[feld] === '') delete angaben[feld];
+    else if (erlaubt.includes(body[feld])) angaben[feld] = body[feld];
+    else return res.status(400).json({ error: `Ungültige Angabe: ${feld}` });
+  }
+  if (body.sonstiges !== undefined) {
+    const text = limitText(body.sonstiges, 1000).trim();
+    if (text) angaben.sonstiges = text; else delete angaben.sonstiges;
+  }
+  if (body.abgeschlossen === true) angaben.abgeschlossen = true;
+  angaben.geaendert = new Date().toISOString();
+  updates.angaben = angaben;
+
+  // Einzug/Auszug: bestehende Felder (CD oder Kapelle) weiter füllen, damit
+  // Moderation, Technik, Druck und SPOCK2 wie gewohnt funktionieren.
+  if (body.einzug === 'cd' || body.einzug === 'kapelle') updates.einzugCD = body.einzug === 'cd';
+  if (body.auszug === 'cd' || body.auszug === 'kapelle') updates.auszugCD = body.auszug === 'cd';
+
+  if (['mikrofon', 'licht', 'sonstiges'].some(feld => body[feld] !== undefined)) {
+    const notes = Array.isArray(punkt.pinboardNotes) ? punkt.pinboardNotes : [];
+    const existingNote = notes.find(n => n?.id === ANGABEN_NOTE_ID);
+    const note = buildAngabenNote(angaben, existingNote);
+    const rest = notes.filter(n => n?.id !== ANGABEN_NOTE_ID);
+    updates.pinboardNotes = note ? [...rest, note] : rest;
+  }
+
+  db.updateProgrammpunkt(link.sitzungId, link.programmpunktId, updates);
+  io.emit('programmpunktAktualisiert', {
+    sitzungId: link.sitzungId,
+    programmpunkt: { id: link.programmpunktId }
+  });
+  const sitzung = db.getSitzungById(link.sitzungId);
+  const refreshed = sitzung?.programmpunkte?.find(p => p.id === link.programmpunktId);
+  res.json(toGastPinnwand(sitzung, refreshed));
 });
 
 app.get('/api/pinnwand/:token', resolvePinnwandLink, (req, res) => {
@@ -1076,7 +1187,7 @@ app.get('/api/pinnwand/:token', resolvePinnwandLink, (req, res) => {
   res.json(toGastPinnwand(req.pinnwandSitzung, req.pinnwandProgrammpunkt));
 });
 
-app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, (req, res) => {
+app.put('/api/pinnwand/:token/notes', resolvePinnwandLink, limitLinkWrites, (req, res) => {
   const { pinboardNotes, pinboardSeenIds } = req.body || {};
   if (!Array.isArray(pinboardNotes)) {
     return res.status(400).json({ error: 'Zettel fehlen' });
