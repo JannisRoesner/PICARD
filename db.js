@@ -95,6 +95,11 @@ try {
   if (!cols.some(c => c.name === 'pinboardNotes')) {
     db.exec("ALTER TABLE programmpunkte ADD COLUMN pinboardNotes TEXT");
   }
+  // Angaben, die Mitwirkende über ihren Link machen (JSON), z.B. ob die Musik
+  // für den Einmarsch noch offen ist oder welche Mikrofone gebraucht werden.
+  if (!cols.some(c => c.name === 'angaben')) {
+    db.exec("ALTER TABLE programmpunkte ADD COLUMN angaben TEXT");
+  }
 } catch (_) {}
 
 // Sitzungen
@@ -172,6 +177,7 @@ function getProgrammpunkteForSitzung(sitzungId) {
     audioCues: parseJson(r.audioCues, []),
     lightCues: parseJson(r.lightCues, []),
     pinboardNotes: parseJson(r.pinboardNotes, []),
+    angaben: parseJson(r.angaben, {}),
     buehne: r.buehne,
     erstellt: r.erstellt,
     nummer: r.nummer
@@ -236,7 +242,8 @@ function updateProgrammpunkt(sitzungId, punktId, updates) {
     audioDateien: updates.audioDateien !== undefined ? stringifyJson(updates.audioDateien) : existing.audioDateien,
     audioCues: updates.audioCues !== undefined ? stringifyJson(updates.audioCues) : existing.audioCues,
     lightCues: updates.lightCues !== undefined ? stringifyJson(updates.lightCues) : existing.lightCues,
-    pinboardNotes: updates.pinboardNotes !== undefined ? stringifyJson(updates.pinboardNotes) : existing.pinboardNotes
+    pinboardNotes: updates.pinboardNotes !== undefined ? stringifyJson(updates.pinboardNotes) : existing.pinboardNotes,
+    angaben: updates.angaben !== undefined ? stringifyJson(updates.angaben) : existing.angaben
   };
   const stmt = db.prepare(`UPDATE programmpunkte SET
     name = @name,
@@ -255,6 +262,7 @@ function updateProgrammpunkt(sitzungId, punktId, updates) {
     audioCues = @audioCues,
     lightCues = @lightCues,
     pinboardNotes = @pinboardNotes,
+    angaben = @angaben,
     buehne = @buehne
     WHERE id = @id AND sitzungId = @sitzungId`);
   stmt.run({ ...merged, id: punktId, sitzungId });

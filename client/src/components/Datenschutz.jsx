@@ -49,6 +49,7 @@ export default function Datenschutz() {
         <li>Namen der Mitwirkenden sowie von Trainern und Betreuern</li>
         <li>Moderationstexte und Notizen</li>
         <li>Pinnwände mit Notizen und hochgeladenen Audio-Dateien, auch von Mitwirkenden, die dafür einen Link erhalten haben</li>
+        <li>Angaben, die Mitwirkende über ihren Link machen: Trainer und Betreuer, die Namen aller, die auf der Bühne stehen, sowie Wünsche zu Musik, Mikrofon und Licht</li>
         <li>Zettel, also kurze Nachrichten zwischen den Bereichen, mit Text, Uhrzeit und absendendem Bereich (z.B. „Technik“), nicht mit dem Namen der Person</li>
       </ul>
       <p>
@@ -60,7 +61,7 @@ export default function Datenschutz() {
       <h2>Wer die Daten sieht</h2>
       <ul>
         <li>Ohne Anmeldung sichtbar sind die Namen der Sitzungen und zu jedem Programmpunkt Name, Art, Dauer, Musik- und Bühnenangaben.</li>
-        <li>Mitwirkendenlisten, Moderationstexte, Notizen und Pinnwände sehen nur Personen mit dem Passwort. Wer einen Pinnwand-Link hat, sieht die Pinnwand dieses einen Programmpunkts.</li>
+        <li>Mitwirkendenlisten, Moderationstexte, Notizen und Pinnwände sehen nur Personen mit dem Passwort. Wer einen Pinnwand-Link hat, sieht und ändert die Pinnwand und die Angaben dieses einen Programmpunkts, also auch dessen Namensliste, Trainer und Betreuer.</li>
         <li>Audio-Dateien lassen sich über ihre zufällig erzeugte Adresse abrufen. Diese Adresse steht nur auf der jeweiligen Pinnwand.</li>
         <li>Zettel sehen die Helferinnen und Helfer der Sitzung. Hat der Verein eine Helfer-PIN festgelegt, ist sie dafür nötig.</li>
         <li>Wer angemeldet ist, kann das Programm für die Veranstaltung ausdrucken oder als Datei sichern.</li>
