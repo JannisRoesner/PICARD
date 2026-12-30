@@ -1,9 +1,7 @@
 import React from 'react';
 import './DruckBlatt.css';
 
-const formatDauer = (sekunden) => (sekunden
-  ? `${(sekunden / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min`
-  : '–');
+const formatDauer = (sekunden) => `${(sekunden / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} min`;
 const musik = (vonCD) => (vonCD ? 'CD' : 'Kapelle');
 
 // Vorgabetexte aus der Datenbank sind auf dem Blatt nur Platzverschwendung.
@@ -35,11 +33,10 @@ export const BLAETTER = [
   {
     id: 'programm',
     name: 'Programm',
-    beschreibung: 'Reihenfolge und Dauer, zum Aushängen oder Verteilen',
+    beschreibung: 'Nur die Reihenfolge, zum Aushängen oder Verteilen',
     format: 'hoch',
     spalten: [
-      { titel: 'Programmpunkt', inhalt: (pp) => <Name pp={pp} /> },
-      { titel: 'Dauer', breite: '24mm', klasse: 'rechts', inhalt: (pp) => formatDauer(pp.dauer) }
+      { titel: 'Programmpunkt', inhalt: (pp) => <Name pp={pp} /> }
     ]
   },
   {
@@ -136,14 +133,14 @@ export function DruckBlatt({ blatt, sitzung, titel, stand, qrSvg }) {
         <thead>
           <tr>
             <th className="nr">Nr.</th>
-            {blatt.spalten.map((s) => <th key={s.titel} className={s.klasse} style={{ width: s.breite }}>{s.titel}</th>)}
+            {blatt.spalten.map((s) => <th key={s.titel} style={{ width: s.breite }}>{s.titel}</th>)}
           </tr>
         </thead>
         <tbody>
           {punkte.map((pp, index) => (
             <tr key={pp.id}>
               <td className="nr">{pp.nummer ?? index + 1}</td>
-              {blatt.spalten.map((s) => <td key={s.titel} className={s.klasse}>{s.inhalt(pp)}</td>)}
+              {blatt.spalten.map((s) => <td key={s.titel}>{s.inhalt(pp)}</td>)}
             </tr>
           ))}
         </tbody>
