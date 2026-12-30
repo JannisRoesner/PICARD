@@ -41,10 +41,10 @@ function RechtlichesDialog({ onClose }) {
 
   return (
     <div className="password-dialog-overlay" onClick={onClose}>
-      <div className="password-dialog" style={{ maxWidth: 560, maxHeight: '92vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+      <div className="password-dialog" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="password-dialog-header">
           <h2>Impressum und Datenschutz</h2>
-          <button className="password-dialog-close" onClick={onClose}>✕</button>
+          <button className="password-dialog-close" type="button" aria-label="Schließen" onClick={onClose}>✕</button>
         </div>
         <p>
           Diese Angaben sind öffentlich. Sie stehen auf der{' '}

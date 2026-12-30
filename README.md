@@ -56,14 +56,18 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 - **Namensliste-Management**: Einfaches Hinzufügen/Entfernen von Namen
 - **Bühneninformationen**: Spezielle Felder für Kulissen
 
+### Verwaltung
+- **Aktive Sitzung im Mittelpunkt**: Name, Umfang und Dauer, mit direktem Weg zu Programm bearbeiten, Moderation und Drucken
+- **Bewusst wechseln**: Eine andere Sitzung wird über „Aktivieren“ mit Rückfrage aktiv, weil alle Geräte sofort umschalten
+- **Aktionen je Sitzung (⋯)**: Umbenennen, Drucken, Sicherung (ZIP), Notfall-ZIP und Löschen, auch für nicht aktive Sitzungen
+- **Einstellungen**: Helfer-PIN (mit Status), Passwort und Rechtliches
+
 ### Drucken
-- **Vier Druckoptionen**: Programmansicht, Kulissen, Moderation, Technik
-- **Professionelle Layouts**: Optimiert für A4-Papier
-- **Querformat**: Kulissen, Moderation und Technik im Landscape-Modus
-- **Jahreszahl**: Automatisch in alle Überschriften eingefügt
-- **Fußzeile**: Mit Server-URL und Hinweis auf Änderungen
-- **Spezielle Ansichten**: Jede Druckoption zeigt relevante Informationen (inkl. Notiz-Titel und Audio-Dateien)
-- **Clientseitige PDF-Generierung**: "Als PDF speichern" über Browser-Druckfunktion
+- **Vier Blätter mit Vorschau**: Programm (A4 hoch), Moderation, Technik und Kulissen (A4 quer)
+- **Jede Sitzung druckbar**: Auswahl oben, die aktive Sitzung ist voreingestellt
+- **Auch am Smartphone und Tablet**: Gedruckt wird die Seite selbst, ohne neues Fenster. „Als PDF speichern“ läuft über den Druckdialog
+- **Mehrseitig lesbar**: Spaltenköpfe wiederholen sich auf jeder Seite, Seitenzahlen in Chrome und Edge
+- **Kopfzeile**: Stand und QR-Code zur Live-Programmansicht. Die Jahreszahl wird ergänzt, wenn sie im Namen fehlt
 - **Passwortgeschützt**: Erfordert Authentifizierung
 
 ### Timer-Funktionen

@@ -1,848 +1,578 @@
 import React, { useState, useEffect, useContext, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import styled from 'styled-components';
 import axios from 'axios';
 import { SitzungContext } from '../context/SitzungContext';
-import { useTheme } from '../context/ThemeContext';
+import { useLiveSync } from '../hooks/useLiveSync';
 import PasswordChangeDialog from './PasswordChangeDialog';
 import HelferPinDialog from './HelferPinDialog';
 import RechtlichesDialog from './RechtlichesDialog';
+import { Button, Dialog, DialogButtons, Menu, Page, PageTitle, Toast, color, formatGesamtdauer } from './ui';
 
-const Container = styled.div`
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 40px 20px;
-  background: ${props => props.theme?.colors?.background || '#000'};
-  min-height: 100vh;
-`;
-
-
-
-const Grid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: 20px;
-  margin-bottom: 40px;
-`;
-
-const SitzungCard = styled.div`
-  background: ${props => props.theme?.gradients?.card || 'linear-gradient(135deg, #1a1a1a 0%, #2d2d2d 100%)'};
-  border: 2px solid ${props => props.active ? (props.theme?.colors?.primary || '#fbbf24') : (props.theme?.colors?.border || '#333')};
-  border-radius: 12px;
-  padding: 24px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  position: relative;
-
-  &:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 8px 25px ${props => props.theme?.colors?.primary || '#fbbf24'}20;
-    border-color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  }
-`;
-
-const ActiveBadge = styled.div`
-  position: absolute;
-  top: -10px;
-  right: 20px;
-  background: ${props => props.theme?.colors?.success || '#28a745'};
-  color: white;
-  padding: 4px 12px;
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: bold;
-`;
-
-const SitzungTitle = styled.h3`
-  color: ${props => props.theme?.colors?.text || '#fff'};
-  margin-bottom: 8px;
-  font-size: 1.3rem;
-  text-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
-`;
-
-const SitzungInfo = styled.div`
-  color: ${props => props.theme?.colors?.textSecondary || '#ccc'};
-  font-size: 0.9rem;
-  margin-bottom: 16px;
-  text-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
-`;
-
-const SitzungStats = styled.div`
+const TitleRow = styled.div`
   display: flex;
-  justify-content: space-between;
-  color: ${props => props.theme?.colors?.textMuted || '#888'};
-  font-size: 0.8rem;
-  text-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
-`;
-
-const CreateButton = styled.button`
-  background: linear-gradient(135deg, ${props => props.theme?.colors?.primary || '#fbbf24'} 0%, #f7931e 100%);
-  color: #181818;
-  border: none;
-  padding: 16px 32px;
-  border-radius: 8px;
-  font-size: 1.1rem;
-  font-weight: bold;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  width: 100%;
-  max-width: 300px;
-  margin: 0 auto;
-  display: block;
-
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px ${(props) => (props.theme?.colors?.primary ? props.theme.colors.primary + '30' : 'rgba(251,191,36,0.3)')};
-  }
-`;
-
-
-
-const LoadingMessage = styled.div`
-  text-align: center;
-  color: #ccc;
-  font-size: 1.2rem;
-  padding: 40px 20px;
-`;
-
-const ErrorMessage = styled.div`
-  background: #dc3545;
-  color: white;
-  padding: 16px;
-  border-radius: 8px;
-  text-align: center;
-  font-weight: bold;
-  margin-bottom: 20px;
-`;
-
-const RetryButton = styled.button`
-  background: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-weight: bold;
-  margin-top: 10px;
-
-  &:hover {
-    background: ${(props) => (props.theme?.colors?.primary ? props.theme.colors.primary + 'cc' : '#fbbf24cc')};
-  }
-`;
-
-const Modal = styled.div`
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
-  display: flex;
-  justify-content: center;
   align-items: center;
-  z-index: 1000;
-`;
-
-const ModalContent = styled.div`
-  background: #1a1a1a;
-  border: 2px solid #333;
-  border-radius: 12px;
-  padding: 32px;
-  width: 90%;
-  max-width: 400px;
-`;
-
-const ModalTitle = styled.h2`
-  color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  margin-bottom: 20px;
-  text-align: center;
-`;
-
-const Input = styled.input`
-  width: 100%;
-  padding: 12px;
-  margin-bottom: 20px;
-  border: 1px solid #333;
-  border-radius: 6px;
-  background: #2d2d2d;
-  color: #fff;
-  font-size: 1rem;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  }
-`;
-
-const ButtonGroup = styled.div`
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-`;
-
-const Button = styled.button`
-  padding: 10px 20px;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-weight: bold;
-  transition: all 0.2s ease;
-
-  &.primary {
-    background: ${props => props.theme?.colors?.primary || '#fbbf24'};
-    color: white;
-
-    &:hover {
-      background: ${(props) => (props.theme?.colors?.primary ? props.theme.colors.primary + 'cc' : '#fbbf24cc')};
-    }
-  }
-
-  &.secondary {
-    background: ${props => props.theme?.colors?.textMuted || '#666'};
-    color: white;
-
-    &:hover {
-      background: ${props => props.theme?.colors?.textSecondary || '#555'};
-    }
-  }
-`;
-
-const CardActions = styled.div`
-  display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+`;
+
+const TitleActions = styled.div`
+  display: flex;
+  gap: 10px;
+
+  @media (max-width: 600px) {
+    width: 100%;
+
+    > * { flex: 1; }
+  }
+`;
+
+const ActiveCard = styled.section`
+  padding: 22px;
+  border: 2px solid ${color('primary')};
+  border-radius: 14px;
+  background: ${color('surface')};
+
+  @media (max-width: 600px) {
+    padding: 16px;
+  }
+`;
+
+const CardTop = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+`;
+
+const Badge = styled.div`
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
-  margin: -8px -8px 12px 0;
-`;
+  margin-bottom: 6px;
+  color: #34d399;
+  font-size: 0.9rem;
+  font-weight: bold;
 
-const DeleteButton = styled.button`
-  background: ${props => props.theme?.colors?.danger || '#dc3545'};
-  color: white;
-  border: none;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
-  opacity: 0.9;
-  transition: all 0.2s ease;
-  white-space: nowrap;
-
-  &:hover {
-    opacity: 1;
-    transform: translateY(-1px);
-    box-shadow: 0 2px 8px rgba(220, 53, 69, 0.3);
+  &::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentColor;
   }
 `;
 
-const RenameButton = styled.button`
-  background: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  color: #181818;
-  border: none;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  font-weight: 500;
-  cursor: pointer;
-  opacity: 0.9;
-  transition: all 0.2s ease;
-  white-space: nowrap;
+const ActiveName = styled.h2`
+  margin: 0 0 4px;
+  font-size: 1.6rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+`;
 
-  &:hover {
-    opacity: 1;
-    transform: translateY(-1px);
-    box-shadow: 0 2px 8px rgba(251, 191, 36, 0.3);
+const Meta = styled.div`
+  color: #aaa;
+  font-size: 0.92rem;
+  line-height: 1.4;
+`;
+
+const ActiveActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+
+  @media (max-width: 600px) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+
+    > :first-child { grid-column: 1 / -1; }
+    > * { padding: 10px 8px; }
   }
 `;
+
+const Hint = styled.p`
+  margin: 0;
+  color: ${color('textSecondary')};
+  line-height: 1.5;
+`;
+
+const SectionTitle = styled.h2`
+  margin: 34px 0 10px;
+  font-size: 1.15rem;
+`;
+
+const List = styled.ul`
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid ${color('border')};
+  border-radius: 12px;
+  background: ${color('surface')};
+
+  > li + li {
+    border-top: 1px solid ${color('border')};
+  }
+`;
+
+const Row = styled.li`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+
+  @media (max-width: 600px) {
+    padding: 12px;
+  }
+`;
+
+const RowText = styled.div`
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+`;
+
+const RowName = styled.div`
+  font-size: 1.05rem;
+  font-weight: bold;
+  line-height: 1.3;
+`;
+
+const SettingButton = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  background: transparent;
+  color: ${color('text')};
+  font: inherit;
+  text-align: left;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.05);
+    transform: none;
+  }
+
+  &:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -3px;
+  }
+`;
+
+const Status = styled.span`
+  flex-shrink: 0;
+  color: ${(props) => (props.$warn ? '#fbbf24' : '#34d399')};
+  font-size: 0.9rem;
+  font-weight: bold;
+`;
+
+const Chevron = styled.span`
+  flex-shrink: 0;
+  color: #888;
+  font-size: 1.4rem;
+  line-height: 1;
+`;
+
+const NameInput = styled.input`
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 12px;
+  font: inherit;
+  font-size: 1rem;
+`;
+
+const formatDate = (value) => {
+  const date = new Date(value);
+  return !value || Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+const describe = (sitzung) => {
+  const punkte = sitzung.programmpunkte || [];
+  return [
+    `${punkte.length} ${punkte.length === 1 ? 'Programmpunkt' : 'Programmpunkte'}`,
+    punkte.length > 0 && formatGesamtdauer(punkte),
+    formatDate(sitzung.erstellt) && `erstellt ${formatDate(sitzung.erstellt)}`
+  ].filter(Boolean).map((teil, index, teile) => (
+    <React.Fragment key={teil}><span style={{ whiteSpace: 'nowrap' }}>{teil}{index < teile.length - 1 && ' ·'}</span>{' '}</React.Fragment>
+  ));
+};
+
+const downloadZip = async (url, fallbackName) => {
+  const response = await axios.get(url, { responseType: 'blob' });
+  const header = response.headers['content-disposition'] || '';
+  const utf8Name = header.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainName = header.match(/filename="?([^";]+)"?/i);
+  const objectUrl = URL.createObjectURL(new Blob([response.data], { type: 'application/zip' }));
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = (utf8Name && decodeURIComponent(utf8Name[1])) || plainName?.[1] || fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // iOS liest die Datei erst nach dem Klick ein, daher nicht sofort freigeben.
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+};
+
+const normalizeImportedNote = (note) => ({
+  ...note,
+  type: note?.type === 'audio' ? 'audio' : 'text',
+  title: typeof note?.title === 'string' ? note.title : (note?.type === 'audio' ? (note?.audioName || 'Audio') : 'Notiz'),
+  text: typeof note?.text === 'string' ? note.text : '',
+  audioSrc: typeof note?.audioSrc === 'string' ? note.audioSrc : undefined,
+  audioName: typeof note?.audioName === 'string' ? note.audioName : undefined,
+  audioMimeType: typeof note?.audioMimeType === 'string' ? note.audioMimeType : undefined,
+  waveformBars: Array.isArray(note?.waveformBars) ? note.waveformBars : undefined
+});
+
+const uploadSitzung = async (file) => {
+  if (file.name.toLowerCase().endsWith('.zip')) {
+    const formData = new FormData();
+    formData.append('archive', file);
+    const { data } = await axios.post('/api/sitzung/import-zip', formData);
+    return data.sitzung;
+  }
+
+  let daten;
+  try {
+    daten = JSON.parse(await file.text());
+  } catch {
+    throw new Error('Die Datei ist keine gültige Sitzungsdatei.');
+  }
+  if (!daten?.name || !Array.isArray(daten.programmpunkte)) {
+    throw new Error('Die Datei ist keine gültige Sitzungsdatei.');
+  }
+  const { data } = await axios.post('/api/sitzung', {
+    name: `${daten.name} (Importiert)`,
+    programmpunkte: daten.programmpunkte.map((punkt) => ({
+      ...punkt,
+      pinboardNotes: Array.isArray(punkt.pinboardNotes) ? punkt.pinboardNotes.map(normalizeImportedNote) : []
+    }))
+  });
+  return data;
+};
 
 function SitzungsAuswahl() {
-  const [showModal, setShowModal] = useState(false);
-  const [newSitzungName, setNewSitzungName] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-  const [confirmDeleteName, setConfirmDeleteName] = useState('');
-  const [renameId, setRenameId] = useState(null);
-  const [renameName, setRenameName] = useState('');
-  const [showPasswordDialog, setShowPasswordDialog] = useState(false);
-  const [showPinDialog, setShowPinDialog] = useState(false);
-  const [showRechtlichesDialog, setShowRechtlichesDialog] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [notfallExporting, setNotfallExporting] = useState(false);
-  const fileInputRef = useRef();
-  const context = useContext(SitzungContext);
-  const { theme } = useTheme();
+  const { aktiveSitzung, setAktiveSitzung, sitzungen, setSitzungen } = useContext(SitzungContext);
   const navigate = useNavigate();
-
-  // Verwende den globalen Context für Sitzungen
-  const { aktiveSitzung, setAktiveSitzung, sitzungen, setSitzungen } = context || { 
-    aktiveSitzung: null, 
-    setAktiveSitzung: () => {
-      console.warn('setAktiveSitzung nicht verfügbar');
-    },
-    sitzungen: [],
-    setSitzungen: () => {
-      console.warn('setSitzungen nicht verfügbar');
-    }
-  };
-
-  // Lade Sitzungen nur beim ersten Laden oder wenn sie leer sind
-  useEffect(() => {
-    if (!sitzungen || sitzungen.length === 0) {
-      loadSitzungen();
-    }
-  }, []); // Nur beim ersten Laden
+  // Offener Dialog: { type, sitzung? }. Typen: neu, umbenennen, aktivieren, loeschen, passwort, pin, rechtliches
+  const [dialog, setDialog] = useState(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState('');
+  const [toast, setToast] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [pinGesetzt, setPinGesetzt] = useState(null);
+  const fileInputRef = useRef(null);
 
   const loadSitzungen = async () => {
     try {
-      setLoading(true);
-      setError(null);
-      const response = await axios.get('/api/sitzungen');
-      // Sicherheitsmaßnahme: Stelle sicher, dass response.data ein Array ist
-      const sitzungenData = Array.isArray(response.data) ? response.data : [];
-      // Filtere ungültige Einträge
-      const validSitzungen = sitzungenData.filter(sitzung => 
-        sitzung && typeof sitzung === 'object' && sitzung.id
-      );
-      // Aktualisiere die globalen Sitzungen
-      setSitzungen(validSitzungen);
+      const { data } = await axios.get('/api/sitzungen');
+      setSitzungen(Array.isArray(data) ? data.filter((s) => s?.id) : []);
     } catch (error) {
       console.error('Fehler beim Laden der Sitzungen:', error);
-      setError('Fehler beim Laden der Sitzungen');
-      setSitzungen([]);
+      setToast({ text: 'Die Sitzungen konnten nicht geladen werden. Bitte die Verbindung prüfen.', error: true });
     } finally {
-      setLoading(false);
+      setLoaded(true);
     }
   };
 
-  const createSitzung = async () => {
-    if (!newSitzungName.trim()) return;
+  const loadPinStatus = () => axios.get('/api/auth/helfer-pin')
+    .then(({ data }) => setPinGesetzt(!!data.pin))
+    .catch(() => setPinGesetzt(null));
 
+  // Ersetzt den früheren Knopf „Aktualisieren“: neu laden beim Öffnen, nach einem
+  // Verbindungsabbruch und wenn der Tab wieder sichtbar wird.
+  useEffect(() => {
+    loadSitzungen();
+    loadPinStatus();
+    const onVisible = () => { if (document.visibilityState === 'visible') loadSitzungen(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  useLiveSync(loadSitzungen);
+
+  const openDialog = (type, sitzung = null) => {
+    setDialogError('');
+    setName(type === 'umbenennen' ? sitzung.name || '' : '');
+    setDialog({ type, sitzung });
+  };
+  const closeDialog = () => setDialog(null);
+
+  // Führt die Aktion des offenen Dialogs aus. Bei einem Fehler bleibt er offen.
+  const run = async (action, successText) => {
+    setBusy(true);
+    setDialogError('');
     try {
-      setLoading(true);
-      const response = await axios.post('/api/sitzung', {
-        name: newSitzungName
+      await action();
+      setDialog(null);
+      setToast({ text: successText });
+    } catch (error) {
+      console.error('Aktion fehlgeschlagen:', error);
+      setDialogError(error.response?.data?.error || 'Das hat nicht geklappt. Bitte die Verbindung prüfen und erneut versuchen.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createSitzung = (e) => {
+    e.preventDefault();
+    const neu = name.trim();
+    if (!neu) return;
+    run(async () => {
+      const { data } = await axios.post('/api/sitzung', { name: neu });
+      setSitzungen((prev) => [data, ...prev.filter((s) => s.id !== data.id)]);
+    }, `„${neu}“ wurde erstellt.`);
+  };
+
+  const renameSitzung = (e) => {
+    e.preventDefault();
+    const neu = name.trim();
+    if (!neu) return;
+    const { id } = dialog.sitzung;
+    run(async () => {
+      await axios.patch(`/api/sitzung/${id}`, { name: neu });
+      setSitzungen((prev) => prev.map((s) => (s.id === id ? { ...s, name: neu } : s)));
+    }, 'Name geändert.');
+  };
+
+  const activateSitzung = () => {
+    const { id, name: sitzungName } = dialog.sitzung;
+    run(async () => {
+      await axios.post(`/api/sitzung/${id}/aktiv`);
+      setAktiveSitzung(id);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, `„${sitzungName}“ ist jetzt aktiv.`);
+  };
+
+  const deleteSitzung = () => {
+    const { id, name: sitzungName } = dialog.sitzung;
+    run(async () => {
+      await axios.delete(`/api/sitzung/${id}`);
+      setSitzungen((prev) => prev.filter((s) => s.id !== id));
+      if (aktiveSitzung === id) setAktiveSitzung(null);
+    }, `„${sitzungName}“ wurde gelöscht.`);
+  };
+
+  const download = async (path, sitzung, fallbackName) => {
+    setToast({ text: 'ZIP wird erstellt …', busy: true });
+    try {
+      await downloadZip(`/api/sitzung/${sitzung.id}/${path}`, fallbackName);
+      setToast({ text: 'ZIP wurde heruntergeladen.' });
+    } catch (error) {
+      console.error('Fehler beim Export:', error);
+      setToast({
+        text: error?.response?.status === 401 ? 'Bitte erneut anmelden, um die ZIP herunterzuladen.' : 'Die ZIP konnte nicht erstellt werden.',
+        error: true
       });
-      
-      // Sicherheitsmaßnahme: Prüfe ob response.data gültig ist
-      if (response.data && response.data.id) {
-        // Aktualisiere die globalen Sitzungen
-        setSitzungen(prev => [...prev, response.data]);
-        setNewSitzungName('');
-        setShowModal(false);
-      } else {
-        throw new Error('Ungültige Antwort vom Server');
-      }
-    } catch (error) {
-      console.error('Fehler beim Erstellen der Sitzung:', error);
-      setError('Fehler beim Erstellen der Sitzung: ' + error.message);
-    } finally {
-      setLoading(false);
     }
   };
 
-  const activateSitzung = async (sitzungId) => {
-    if (!sitzungId) {
-      console.error('Keine Sitzungs-ID zum Aktivieren');
-      return;
-    }
-    
-    try {
-      await axios.post(`/api/sitzung/${sitzungId}/aktiv`);
-      setAktiveSitzung(sitzungId);
-    } catch (error) {
-      console.error('Fehler beim Aktivieren der Sitzung:', error);
-      setError('Fehler beim Aktivieren der Sitzung: ' + error.message);
-    }
-  };
-
-  const requestDeleteSitzung = (sitzung) => {
-    if (!sitzung || !sitzung.id) return;
-    setConfirmDeleteId(sitzung.id);
-    setConfirmDeleteName(sitzung.name || 'Unbenannte Sitzung');
-  };
-
-  const deleteSitzung = async () => {
-    if (!confirmDeleteId) return;
-    try {
-      setLoading(true);
-      setError(null);
-      await axios.delete(`/api/sitzung/${confirmDeleteId}`);
-      setSitzungen(prev => prev.filter(s => s && s.id !== confirmDeleteId));
-      if (aktiveSitzung === confirmDeleteId) {
-        setAktiveSitzung(null);
-      }
-      setConfirmDeleteId(null);
-      setConfirmDeleteName('');
-    } catch (error) {
-      console.error('Fehler beim Löschen der Sitzung:', error);
-      setError('Fehler beim Löschen der Sitzung: ' + error.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const requestRenameSitzung = (sitzung) => {
-    if (!sitzung || !sitzung.id) return;
-    setRenameId(sitzung.id);
-    setRenameName(sitzung.name || '');
-  };
-
-  const renameSitzung = async () => {
-    if (!renameId || !renameName.trim()) return;
-    try {
-      setLoading(true);
-      setError(null);
-      await axios.patch(`/api/sitzung/${renameId}`, { name: renameName.trim() });
-      setSitzungen(prev => prev.map(s => 
-        s && s.id === renameId ? { ...s, name: renameName.trim() } : s
-      ));
-      setRenameId(null);
-      setRenameName('');
-    } catch (error) {
-      console.error('Fehler beim Umbenennen der Sitzung:', error);
-      setError('Fehler beim Umbenennen der Sitzung: ' + error.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Aktualisiere Sitzungen wenn sie sich ändern
-  const refreshSitzungen = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get('/api/sitzungen');
-      const sitzungenData = Array.isArray(response.data) ? response.data : [];
-      const validSitzungen = sitzungenData.filter(sitzung => 
-        sitzung && typeof sitzung === 'object' && sitzung.id
-      );
-      setSitzungen(validSitzungen);
-    } catch (error) {
-      console.error('Fehler beim Aktualisieren der Sitzungen:', error);
-      setError('Fehler beim Aktualisieren der Sitzungen');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const exportSitzung = async () => {
-    if (!aktiveSitzung) {
-      alert('Keine aktive Sitzung zum Exportieren');
-      return;
-    }
-
-    try {
-      setExporting(true);
-      const response = await axios.get(`/api/sitzung/${aktiveSitzung}/export`, {
-        responseType: 'blob'
-      });
-
-      const contentDisposition = response.headers['content-disposition'] || '';
-      const matchedName = contentDisposition.match(/filename="?([^";]+)"?/i);
-      const fileName = matchedName?.[1] || `sitzung_export_${new Date().toISOString().split('T')[0]}.zip`;
-
-      const dataBlob = new Blob([response.data], { type: 'application/zip' });
-      const url = URL.createObjectURL(dataBlob);
-      
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      
-      alert('Sitzung erfolgreich als ZIP exportiert!');
-    } catch (error) {
-      console.error('Fehler beim Exportieren:', error);
-      alert('Fehler beim Exportieren der Sitzung');
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const notfallExport = async () => {
-    if (!aktiveSitzung) {
-      alert('Keine aktive Sitzung zum Exportieren');
-      return;
-    }
-
-    try {
-      setNotfallExporting(true);
-      const response = await axios.get(`/api/sitzung/${aktiveSitzung}/notfall-export`, {
-        responseType: 'blob'
-      });
-
-      const contentDisposition = response.headers['content-disposition'] || '';
-      const utf8Name = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
-      const plainName = contentDisposition.match(/filename="?([^";]+)"?/i);
-      const fileName = (utf8Name && decodeURIComponent(utf8Name[1]))
-        || plainName?.[1]
-        || `Notfall_${new Date().toISOString().split('T')[0]}.zip`;
-
-      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/zip' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('Fehler beim Notfall-Export:', error);
-      alert(error?.response?.status === 401
-        ? 'Bitte erneut anmelden, um den Notfall-Export herunterzuladen.'
-        : 'Fehler beim Notfall-Export');
-    } finally {
-      setNotfallExporting(false);
-    }
-  };
-
-  const importSitzung = async (event) => {
-    const file = event.target.files[0];
+  const importSitzung = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
     if (!file) return;
-
+    setToast({ text: `„${file.name}“ wird importiert …`, busy: true });
     try {
-      if (file.name.toLowerCase().endsWith('.zip')) {
-        const formData = new FormData();
-        formData.append('archive', file);
-
-        await axios.post('/api/sitzung/import-zip', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-
-        alert('ZIP-Sitzung erfolgreich importiert!');
-        window.location.reload();
-        event.target.value = '';
-        return;
-      }
-
-      const text = await file.text();
-      const sitzungData = JSON.parse(text);
-      
-      if (!sitzungData.name || !sitzungData.programmpunkte) {
-        throw new Error('Ungültige Sitzungsdatei');
-      }
-
-      const normalizedProgrammpunkte = (Array.isArray(sitzungData.programmpunkte) ? sitzungData.programmpunkte : []).map((punkt) => {
-        const normalizedPinboardNotes = Array.isArray(punkt.pinboardNotes)
-          ? punkt.pinboardNotes.map((note) => ({
-              ...note,
-              type: note?.type === 'audio' ? 'audio' : 'text',
-              title: typeof note?.title === 'string' ? note.title : (note?.type === 'audio' ? (note?.audioName || 'Audio') : 'Notiz'),
-              text: typeof note?.text === 'string' ? note.text : '',
-              audioSrc: typeof note?.audioSrc === 'string' ? note.audioSrc : undefined,
-              audioName: typeof note?.audioName === 'string' ? note.audioName : undefined,
-              audioMimeType: typeof note?.audioMimeType === 'string' ? note.audioMimeType : undefined,
-              waveformBars: Array.isArray(note?.waveformBars) ? note.waveformBars : undefined
-            }))
-          : [];
-
-        return {
-          ...punkt,
-          pinboardNotes: normalizedPinboardNotes
-        };
-      });
-
-      const response = await axios.post('/api/sitzung', {
-        name: `${sitzungData.name} (Importiert)`,
-        programmpunkte: normalizedProgrammpunkte
-      });
-
-      alert('Sitzung erfolgreich importiert!');
-      window.location.reload();
-      
-      event.target.value = '';
+      const neu = await uploadSitzung(file);
+      await loadSitzungen();
+      setToast({ text: `„${neu?.name || file.name}“ wurde importiert. Aktiv ist die Sitzung erst nach „Aktivieren“.` });
     } catch (error) {
       console.error('Fehler beim Importieren:', error);
-      const errorMessage = error?.response?.status === 413
-        ? 'Die Datei ist zu groß. Bitte Audio-Dateien verkleinern oder serverseitigen Dateiupload nutzen.'
-        : error.message;
-      alert('Fehler beim Importieren der Sitzung: ' + errorMessage);
-      event.target.value = '';
+      const text = error?.response?.status === 413
+        ? 'Die Datei ist zu groß.'
+        : error?.response?.data?.error || error.message;
+      setToast({ text: `Import fehlgeschlagen: ${text}`, error: true });
     }
   };
 
-  const formatDate = (dateString) => {
-    if (!dateString) return 'Unbekannt';
-    try {
-      return new Date(dateString).toLocaleDateString('de-DE', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-    } catch (error) {
-      return 'Ungültiges Datum';
-    }
+  const menuItems = (sitzung, aktiv) => {
+    const heute = new Date().toISOString().split('T')[0];
+    return [
+      { label: 'Umbenennen', onClick: () => openDialog('umbenennen', sitzung) },
+      !aktiv && { label: 'Drucken', onClick: () => navigate(`/drucken?sitzung=${sitzung.id}`) },
+      {
+        label: 'Sicherung herunterladen',
+        hint: 'ZIP mit allem, zum späteren Importieren',
+        disabled: toast?.busy,
+        onClick: () => download('export', sitzung, `sitzung_export_${heute}.zip`)
+      },
+      {
+        label: 'Notfall-ZIP herunterladen',
+        hint: 'Musik und Notizen je Programmpunkt, auch ohne PICARD nutzbar',
+        disabled: toast?.busy,
+        onClick: () => download('notfall-export', sitzung, `Notfall_${heute}.zip`)
+      },
+      { label: 'Löschen …', danger: true, onClick: () => openDialog('loeschen', sitzung) }
+    ].filter(Boolean);
   };
 
+  const alle = Array.isArray(sitzungen) ? sitzungen.filter((s) => s?.id) : [];
+  const aktive = alle.find((s) => s.id === aktiveSitzung);
+  const weitere = alle
+    .filter((s) => s !== aktive)
+    .sort((a, b) => String(b.erstellt || '').localeCompare(String(a.erstellt || '')));
 
-
-  if (loading && (!sitzungen || sitzungen.length === 0)) {
-          return (
-        <Container>
-          <LoadingMessage>Sitzungen werden geladen...</LoadingMessage>
-        </Container>
-      );
-  }
+  const cancelButton = (
+    <Button type="button" onClick={closeDialog} disabled={busy}>Abbrechen</Button>
+  );
+  const errorText = dialogError && <p role="alert" style={{ color: '#ff8080', marginTop: 12 }}>{dialogError}</p>;
 
   return (
-    <Container>
+    <Page>
+      <TitleRow>
+        <PageTitle>Sitzungen</PageTitle>
+        <TitleActions>
+          <Button type="button" onClick={() => fileInputRef.current?.click()} disabled={toast?.busy}>Importieren</Button>
+          <Button type="button" $variant={alle.length === 0 ? 'primary' : 'secondary'} onClick={() => openDialog('neu')}>+ Neue Sitzung</Button>
+        </TitleActions>
+      </TitleRow>
+      <input ref={fileInputRef} type="file" accept=".zip,.json" onChange={importSitzung} style={{ display: 'none' }} />
 
-      {error && (
-        <ErrorMessage>
-          {error}
-          <br />
-          <RetryButton onClick={refreshSitzungen}>
-            Erneut versuchen
-          </RetryButton>
-        </ErrorMessage>
-      )}
-
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'space-between', 
-        alignItems: 'center', 
-        flexWrap: 'wrap',
-        gap: '12px',
-        marginBottom: '20px' 
-      }}>
-        <h2 style={{ color: '#fff', margin: 0 }}>Verfügbare Sitzungen</h2>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-          {aktiveSitzung && (
-            <Button 
-              className="secondary" 
-              onClick={exportSitzung}
-              disabled={exporting}
-              title="Aktive Sitzung exportieren"
-            >
-              {exporting ? '...' : '💾 Exportieren'}
-            </Button>
-          )}
-          {aktiveSitzung && (
-            <Button
-              className="secondary"
-              onClick={notfallExport}
-              disabled={notfallExporting}
-              title="Notfall-ZIP: ein Ordner pro Programmpunkt mit Audiodateien und Pinnwand-Notizen als Text"
-            >
-              {notfallExporting ? '...' : '🆘 Notfall-ZIP'}
-            </Button>
-          )}
-          <Button 
-            className="secondary" 
-            onClick={() => fileInputRef.current?.click()}
-            title="Sitzung importieren"
-          >
-            📂 Importieren
-          </Button>
-          <Button 
-            className="secondary" 
-            onClick={() => setShowPasswordDialog(true)}
-            title="Passwort ändern"
-          >
-            ⚙️ Passwort
-          </Button>
-          <Button 
-            className="secondary" 
-            onClick={() => setShowPinDialog(true)}
-            title="PIN für Elferrat, Kulissen, Sitzungsablauf und SPOCK2"
-          >
-            🔑 Helfer-PIN
-          </Button>
-          <Button 
-            className="secondary" 
-            onClick={() => setShowRechtlichesDialog(true)}
-            title="Impressum-Link und Angaben für die Datenschutzseite"
-          >
-            ⚖️ Rechtliches
-          </Button>
-          <Button 
-            className="secondary" 
-            onClick={refreshSitzungen}
-            disabled={loading}
-          >
-            {loading ? 'Lädt...' : '🔄 Aktualisieren'}
-          </Button>
-        </div>
-      </div>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".zip,.json"
-        onChange={importSitzung}
-        style={{ display: 'none' }}
-      />
-
-      <Grid>
-        {sitzungen && sitzungen.length > 0 ? (
-          sitzungen.map((sitzung) => {
-            // Zusätzliche Sicherheitsmaßnahme für undefined sitzung
-            if (!sitzung || typeof sitzung !== 'object') {
-              return null;
-            }
-            
-            return (
-                                              <SitzungCard 
-                  key={sitzung.id || Math.random()} 
-                  active={aktiveSitzung === sitzung.id}
-                  onClick={() => sitzung.id && activateSitzung(sitzung.id)}
-                >
-                  <CardActions>
-                    <DeleteButton
-                      onClick={(e) => { e.stopPropagation(); requestDeleteSitzung(sitzung); }}
-                      title="Sitzung löschen"
-                    >
-                      🗑️ Löschen
-                    </DeleteButton>
-                    <RenameButton
-                      onClick={(e) => { e.stopPropagation(); requestRenameSitzung(sitzung); }}
-                      title="Sitzung umbenennen"
-                    >
-                      ✏️ Umbenennen
-                    </RenameButton>
-                  </CardActions>
-                  {aktiveSitzung && aktiveSitzung === sitzung.id && (
-                    <ActiveBadge>AKTIV</ActiveBadge>
-                  )}
-                <SitzungTitle>{sitzung.name || 'Unbenannte Sitzung'}</SitzungTitle>
-                <SitzungInfo>
-                  Erstellt: {formatDate(sitzung.erstellt)}
-                </SitzungInfo>
-                <SitzungStats>
-                  <span>{sitzung.programmpunkte?.length || 0} Programmpunkte</span>
-                  <span>ID: {sitzung.id ? sitzung.id.slice(0, 8) + '...' : 'N/A'}</span>
-                </SitzungStats>
-              </SitzungCard>
-            );
-          }).filter(Boolean)
-        ) : (
-          <div style={{ 
-            gridColumn: '1 / -1', 
-            textAlign: 'center', 
-            color: '#888', 
-            padding: '40px 20px',
-            fontSize: '1.1rem'
-          }}>
-            Keine Sitzungen vorhanden. Erstellen Sie Ihre erste Sitzung!
-          </div>
-        )}
-      </Grid>
-
-
-
-      <CreateButton onClick={() => setShowModal(true)}>
-        Neue Sitzung erstellen
-      </CreateButton>
-
-      {showModal && (
-        <Modal onClick={() => setShowModal(false)}>
-          <ModalContent onClick={(e) => e.stopPropagation()}>
-            <ModalTitle>Neue Sitzung erstellen</ModalTitle>
-            <Input
-              type="text"
-              placeholder="Name der Sitzung"
-              value={newSitzungName}
-              onChange={(e) => setNewSitzungName(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && createSitzung()}
-              autoFocus
-            />
-            <ButtonGroup>
-              <Button 
-                className="secondary" 
-                onClick={() => setShowModal(false)}
-              >
-                Abbrechen
-              </Button>
-              <Button 
-                className="primary" 
-                onClick={createSitzung}
-              >
-                Erstellen
-              </Button>
-            </ButtonGroup>
-          </ModalContent>
-        </Modal>
-      )}
-
-      {confirmDeleteId && (
-        <Modal onClick={() => { setConfirmDeleteId(null); setConfirmDeleteName(''); }}>
-          <ModalContent onClick={(e) => e.stopPropagation()}>
-            <ModalTitle>Sitzung löschen?</ModalTitle>
-            <div style={{ color: '#ddd', marginBottom: '16px' }}>
-              Möchten Sie die Sitzung "{confirmDeleteName}" wirklich löschen?
-              {aktiveSitzung === confirmDeleteId && (
-                <div style={{ color: '#f66', marginTop: '8px' }}>
-                  Hinweis: Diese Sitzung ist aktuell aktiv und wird deaktiviert.
-                </div>
-              )}
+      {aktive ? (
+        <ActiveCard>
+          <CardTop>
+            <div style={{ minWidth: 0 }}>
+              <Badge>Aktive Sitzung</Badge>
+              <ActiveName>{aktive.name || 'Unbenannte Sitzung'}</ActiveName>
+              <Meta>{describe(aktive)}</Meta>
             </div>
-            <ButtonGroup>
-              <Button
-                className="secondary"
-                onClick={() => { setConfirmDeleteId(null); setConfirmDeleteName(''); }}
-              >
-                Abbrechen
-              </Button>
-              <Button
-                className="primary"
-                onClick={deleteSitzung}
-                disabled={loading}
-              >
-                {loading ? 'Löscht...' : 'Löschen'}
-              </Button>
-            </ButtonGroup>
-          </ModalContent>
-        </Modal>
+            <Menu label={`Weitere Aktionen für ${aktive.name}`} items={menuItems(aktive, true)} />
+          </CardTop>
+          <ActiveActions>
+            <Button as={Link} to="/programm-bearbeiten" $variant="primary">Programm bearbeiten</Button>
+            <Button as={Link} to="/moderation">Moderation</Button>
+            <Button as={Link} to="/drucken">Drucken</Button>
+          </ActiveActions>
+        </ActiveCard>
+      ) : loaded && (
+        <ActiveCard style={{ borderColor: '#4a4a4a' }}>
+          <ActiveName>{alle.length ? 'Keine Sitzung ist aktiv' : 'Noch keine Sitzung angelegt'}</ActiveName>
+          <Hint>
+            {alle.length
+              ? 'Moderation, Technik und alle anderen Ansichten zeigen immer die aktive Sitzung. Unten eine Sitzung aktivieren, um loszulegen.'
+              : 'Eine neue Sitzung anlegen oder eine Sicherung importieren.'}
+          </Hint>
+        </ActiveCard>
       )}
 
-      {renameId && (
-        <Modal onClick={() => { setRenameId(null); setRenameName(''); }}>
-          <ModalContent onClick={(e) => e.stopPropagation()}>
-            <ModalTitle>Sitzung umbenennen</ModalTitle>
-            <Input
-              type="text"
-              placeholder="Neuer Name der Sitzung"
-              value={renameName}
-              onChange={(e) => setRenameName(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && renameSitzung()}
-              autoFocus
-            />
-            <ButtonGroup>
-              <Button
-                className="secondary"
-                onClick={() => { setRenameId(null); setRenameName(''); }}
-              >
-                Abbrechen
+      {weitere.length > 0 && (
+        <>
+          <SectionTitle>{aktive ? 'Weitere Sitzungen' : 'Vorhandene Sitzungen'}</SectionTitle>
+          <List>
+            {weitere.map((sitzung) => (
+              <Row key={sitzung.id}>
+                <RowText>
+                  <RowName>{sitzung.name || 'Unbenannte Sitzung'}</RowName>
+                  <Meta>{describe(sitzung)}</Meta>
+                </RowText>
+                <Button type="button" aria-label={`${sitzung.name} aktivieren`} onClick={() => openDialog('aktivieren', sitzung)}>
+                  Aktivieren
+                </Button>
+                <Menu label={`Weitere Aktionen für ${sitzung.name}`} items={menuItems(sitzung, false)} />
+              </Row>
+            ))}
+          </List>
+        </>
+      )}
+
+      <SectionTitle>Einstellungen</SectionTitle>
+      <List>
+        <li>
+          <SettingButton type="button" onClick={() => openDialog('pin')}>
+            <RowText>
+              <RowName>Helfer-PIN</RowName>
+              <Meta>Für Zettel-Chat, Elferrat, Kulissen, Sitzungsablauf und SPOCK2</Meta>
+            </RowText>
+            {pinGesetzt !== null && <Status $warn={!pinGesetzt}>{pinGesetzt ? 'Gesetzt' : 'Nicht gesetzt'}</Status>}
+            <Chevron aria-hidden="true">›</Chevron>
+          </SettingButton>
+        </li>
+        <li>
+          <SettingButton type="button" onClick={() => openDialog('passwort')}>
+            <RowText>
+              <RowName>Passwort ändern</RowName>
+              <Meta>Für Verwaltung, Moderation, Technik und Drucken</Meta>
+            </RowText>
+            <Chevron aria-hidden="true">›</Chevron>
+          </SettingButton>
+        </li>
+        <li>
+          <SettingButton type="button" onClick={() => openDialog('rechtliches')}>
+            <RowText>
+              <RowName>Rechtliches</RowName>
+              <Meta>Impressum-Link und Angaben für die Datenschutzseite</Meta>
+            </RowText>
+            <Chevron aria-hidden="true">›</Chevron>
+          </SettingButton>
+        </li>
+      </List>
+
+      {(dialog?.type === 'neu' || dialog?.type === 'umbenennen') && (
+        <Dialog title={dialog.type === 'neu' ? 'Neue Sitzung' : 'Sitzung umbenennen'} onClose={closeDialog}>
+          <form onSubmit={dialog.type === 'neu' ? createSitzung : renameSitzung}>
+            <label>
+              Name der Sitzung
+              <NameInput
+                data-autofocus
+                type="text"
+                placeholder="z.B. Prunksitzung 2027"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            {errorText}
+            <DialogButtons>
+              {cancelButton}
+              <Button type="submit" $variant="primary" disabled={busy || !name.trim()}>
+                {dialog.type === 'neu' ? 'Erstellen' : 'Speichern'}
               </Button>
-              <Button
-                className="primary"
-                onClick={renameSitzung}
-                disabled={loading || !renameName.trim()}
-              >
-                {loading ? 'Speichert...' : 'Speichern'}
-              </Button>
-            </ButtonGroup>
-          </ModalContent>
-        </Modal>
+            </DialogButtons>
+          </form>
+        </Dialog>
       )}
 
-      {showPasswordDialog && (
-        <PasswordChangeDialog onClose={() => setShowPasswordDialog(false)} />
+      {dialog?.type === 'aktivieren' && (
+        <Dialog title={`„${dialog.sitzung.name}“ aktivieren?`} onClose={closeDialog}>
+          <p>
+            Moderation, Technik, Kulissen und alle anderen Ansichten wechseln auf allen Geräten sofort zu dieser Sitzung.
+            {aktive && ` Bisher aktiv: „${aktive.name}“.`}
+          </p>
+          {errorText}
+          <DialogButtons>
+            {cancelButton}
+            <Button type="button" $variant="primary" data-autofocus onClick={activateSitzung} disabled={busy}>Aktivieren</Button>
+          </DialogButtons>
+        </Dialog>
       )}
 
-      {showPinDialog && (
-        <HelferPinDialog onClose={() => setShowPinDialog(false)} />
+      {dialog?.type === 'loeschen' && (
+        <Dialog title={`„${dialog.sitzung.name}“ löschen?`} onClose={closeDialog}>
+          <p>Alle Programmpunkte, Notizen und Musikdateien dieser Sitzung werden endgültig gelöscht.</p>
+          {dialog.sitzung.id === aktiveSitzung && (
+            <p style={{ color: '#ff8080' }}>Diese Sitzung ist gerade aktiv. Danach zeigen alle Ansichten kein Programm mehr.</p>
+          )}
+          {errorText}
+          <DialogButtons>
+            <Button type="button" data-autofocus onClick={closeDialog} disabled={busy}>Abbrechen</Button>
+            <Button type="button" $variant="danger" onClick={deleteSitzung} disabled={busy}>Endgültig löschen</Button>
+          </DialogButtons>
+        </Dialog>
       )}
 
-      {showRechtlichesDialog && (
-        <RechtlichesDialog onClose={() => setShowRechtlichesDialog(false)} />
-      )}
-    </Container>
+      {dialog?.type === 'passwort' && <PasswordChangeDialog onClose={closeDialog} />}
+      {dialog?.type === 'pin' && <HelferPinDialog onClose={() => { closeDialog(); loadPinStatus(); }} />}
+      {dialog?.type === 'rechtliches' && <RechtlichesDialog onClose={closeDialog} />}
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </Page>
   );
 }
 
-export default SitzungsAuswahl; 
+export default SitzungsAuswahl;

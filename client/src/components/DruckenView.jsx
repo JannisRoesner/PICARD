@@ -1,829 +1,366 @@
-import React, { useState, useEffect, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, useSearchParams } from 'react-router';
 import styled from 'styled-components';
+import axios from 'axios';
 import QRCode from 'qrcode';
 import { SitzungContext } from '../context/SitzungContext';
+import { useLiveSync } from '../hooks/useLiveSync';
+import { BLAETTER, DruckBlatt } from './DruckBlatt';
+import { Button, Page, PageTitle, color } from './ui';
 
-const Container = styled.div`
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 24px;
-  background: #181818;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px #0008;
-`;
-
-const Title = styled.h2`
-  color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  text-align: center;
-  margin-bottom: 18px;
-`;
-
-const Subtitle = styled.p`
-  color: #ccc;
-  text-align: center;
-  margin-bottom: 32px;
-`;
-
-const ButtonGrid = styled.div`
+const Layout = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 20px;
-  margin-bottom: 32px;
+  grid-template-columns: 320px minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
+  margin-top: 20px;
+
+  @media (max-width: 820px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    margin-top: 14px;
+  }
 `;
 
-const PrintButton = styled.button`
-  background: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  color: #181818;
-  border: none;
-  border-radius: 8px;
-  padding: 20px;
-  font-size: 1.1rem;
+const Controls = styled.div`
+  position: sticky;
+  top: 84px;
+
+  @media (max-width: 820px) {
+    position: static;
+  }
+`;
+
+const Label = styled.div`
+  margin-bottom: 8px;
+  color: ${color('textSecondary')};
+  font-size: 0.95rem;
   font-weight: bold;
-  cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+`;
+
+const Select = styled.select`
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 20px;
+  font: inherit;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+`;
+
+const Options = styled.div`
+  display: grid;
   gap: 8px;
-  
+
+  @media (max-width: 820px) {
+    grid-template-columns: 1fr 1fr;
+  }
+`;
+
+const Option = styled.label`
+  position: relative;
+  display: block;
+  padding: 12px 14px;
+  border: 2px solid ${(props) => (props.$active ? props.theme.colors.primary : props.theme.colors.border)};
+  border-radius: 10px;
+  background: ${(props) => (props.$active ? '#2a230f' : props.theme.colors.surface)};
+  cursor: pointer;
+
   &:hover {
-    background: #f59e0b;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(251, 191, 36, 0.3);
-  }
-  
-  &:active {
-    transform: translateY(0);
+    border-color: ${(props) => (props.$active ? props.theme.colors.primary : '#666')};
   }
 
+  &:focus-within {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
 `;
 
-const ButtonIcon = styled.div`
-  font-size: 2rem;
-  margin-bottom: 8px;
-`;
-
-const ButtonTitle = styled.div`
+const OptionName = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 1.05rem;
   font-weight: bold;
-  margin-bottom: 4px;
-`;
 
-const ButtonDescription = styled.div`
-  font-size: 0.9rem;
-  opacity: 0.8;
-  text-align: center;
-`;
-
-const InfoBox = styled.div`
-  background: #232323;
-  border: 1px solid #444;
-  border-radius: 8px;
-  padding: 16px;
-  margin-top: 24px;
-`;
-
-const InfoTitle = styled.h3`
-  color: ${props => props.theme?.colors?.primary || '#fbbf24'};
-  margin-bottom: 8px;
-`;
-
-const InfoText = styled.p`
-  color: #ccc;
-  font-size: 0.9rem;
-  line-height: 1.4;
-`; 
-
-const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-const escapeHtmlDeep = (value) => {
-  if (typeof value === 'string') return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
-  if (Array.isArray(value)) return value.map(escapeHtmlDeep);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, escapeHtmlDeep(entry)]));
+  small {
+    color: #aaa;
+    font-size: 0.8rem;
+    font-weight: normal;
+    white-space: nowrap;
   }
-  return value;
-};
+`;
 
-function DruckenView() {
-  const { aktiveSitzung } = useContext(SitzungContext);
-  const [sitzung, setSitzung] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+const OptionText = styled.div`
+  margin-top: 2px;
+  color: #aaa;
+  font-size: 0.88rem;
+  line-height: 1.35;
+`;
+
+/* Am Handy bleibt der Druckknopf am unteren Rand erreichbar. */
+const PrintBar = styled.div`
+  margin-top: 18px;
+
+  > button { width: 100%; }
+
+  @media (max-width: 820px) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 100;
+    margin: 0;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid ${color('border')};
+    background: #111;
+  }
+`;
+
+const Hint = styled.p`
+  margin: 10px 0 0;
+  color: #aaa;
+  font-size: 0.88rem;
+  line-height: 1.45;
+`;
+
+const PreviewHead = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-bottom: 8px;
+  color: ${color('textSecondary')};
+  font-weight: bold;
+`;
+
+const PreviewFrame = styled.div`
+  overflow-x: auto;
+  border-radius: 6px;
+  background: #fff;
+
+  @media (max-width: 820px) {
+    margin-bottom: 70px;
+  }
+`;
+
+const Empty = styled.div`
+  margin-top: 20px;
+  padding: 24px;
+  border: 1px solid ${color('border')};
+  border-radius: 12px;
+  background: ${color('surface')};
+  line-height: 1.5;
+
+  a, button { margin-top: 14px; }
+`;
+
+// Zeigt das Blatt in Originalbreite, verkleinert auf den verfügbaren Platz.
+function Vorschau({ quer, children }) {
+  const frameRef = useRef(null);
+  const paperRef = useRef(null);
+  const [mass, setMass] = useState({ scale: 1, height: 0, width: 0 });
+  const [gross, setGross] = useState(false);
 
   useEffect(() => {
-    if (aktiveSitzung) {
-      loadSitzung();
-    }
-  }, [aktiveSitzung]);
+    const messen = () => {
+      const paper = paperRef.current;
+      const scale = Math.min(1, frameRef.current.clientWidth / paper.offsetWidth);
+      setMass({ scale, height: paper.offsetHeight, width: paper.offsetWidth });
+    };
+    const observer = new ResizeObserver(messen);
+    observer.observe(frameRef.current);
+    observer.observe(paperRef.current);
+    return () => observer.disconnect();
+  }, []);
 
-  const loadSitzung = async () => {
-    if (!aktiveSitzung) return;
-    
-    try {
-      setLoading(true);
-      const response = await fetch(`/api/sitzung/${aktiveSitzung}?intern=1`);
-      if (!response.ok) throw new Error('Sitzung nicht gefunden');
-      const data = await response.json();
-      setSitzung(data);
-    } catch (err) {
-      setError('Fehler beim Laden der Sitzung');
-      console.error('Fehler beim Laden der Sitzung:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Die Druckfenster werden als HTML-Text gebaut. Daher nur maskierte Daten einsetzen,
-  // sonst würde HTML aus einem Zettel (auch über Pinnwand-Links) dort ausgeführt.
-  const druckDaten = useMemo(() => escapeHtmlDeep(sitzung), [sitzung]);
-
-  const printProgrammansicht = async () => {
-    const currentYear = new Date().getFullYear();
-    const serverUrl = window.location.origin;
-    const printDate = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    
-    try {
-      const qrCodeSvg = await QRCode.toString(serverUrl + '/programmansicht', {
-        type: 'svg',
-        errorCorrectionLevel: 'M',
-        margin: 2,
-      });
-      const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Programm - ${druckDaten.name}</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 20px; }
-            .header { text-align: center; margin-bottom: 30px; }
-            .title { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
-            .programm-item { 
-              border: 1px solid #ccc; 
-              margin-bottom: 8px; 
-              padding: 10px; 
-              page-break-inside: avoid;
-            }
-            .nummer { 
-              background: #fbbf24; 
-              color: #000; 
-              width: 30px; 
-              height: 30px; 
-              border-radius: 50%; 
-              display: inline-flex; 
-              align-items: center; 
-              justify-content: center; 
-              font-weight: bold;
-              margin-right: 10px;
-            }
-            .name { font-weight: bold; font-size: 18px; margin-bottom: 5px; }
-            .typ { color: #666; font-size: 14px; }
-            .dauer { color: #666; font-size: 14px; }
-            .footer {
-              position: fixed;
-              bottom: 0;
-              left: 0;
-              right: 0;
-              text-align: center;
-              font-size: 8px;
-              color: #999;
-              border-top: 1px solid #ddd;
-              padding: 5px 10px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              gap: 15px;
-            }
-            .qr svg {
-              width: 48px;
-              height: 48px;
-              filter: none;
-              opacity: 1;
-              flex-shrink: 0;
-              display: block;
-              shape-rendering: crispEdges;
-              image-rendering: pixelated;
-            }
-            @media print {
-              body { margin: 0; }
-              .programm-item { border: 1px solid #000; }
-              .footer { padding: 3px 5px; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="title">${druckDaten.name} ${currentYear}</div>
-          </div>
-          ${druckDaten.programmpunkte.map(pp => `
-            <div class="programm-item">
-              <div>
-                <span class="nummer">${pp.nummer}</span>
-                <span class="name">${pp.name}</span>
-              </div>
-              <div class="typ">${pp.typ}</div>
-              <div class="dauer">Dauer: ${pp.dauer ? Math.round(pp.dauer / 60) + ' Minuten' : 'Keine Angabe'}</div>
-            </div>
-          `).join('')}
-          <div class="footer">
-            <div class="qr">${qrCodeSvg}</div>
-            <div style="text-align: left;">
-              <div>Änderungen vorbehalten, Stand ${printDate} Uhr</div>
-              <div style="margin-top: 2px;">Live-Informationen: ${serverUrl}/programmansicht</div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 100);
-    } catch (error) {
-      console.error('Fehler beim Generieren des QR-Codes:', error);
-    }
-  };
-
-  const printKulissenView = async () => {
-    const currentYear = new Date().getFullYear();
-    const serverUrl = window.location.origin;
-    const printDate = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    
-    try {
-      const qrCodeSvg = await QRCode.toString(serverUrl + '/programmansicht', {
-        type: 'svg',
-        errorCorrectionLevel: 'M',
-        margin: 2,
-      });
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Kulissen - ${druckDaten.name}</title>
-          <style>
-            @page { size: landscape; }
-            body { font-family: Arial, sans-serif; margin: 15px; }
-            .header { text-align: center; margin-bottom: 20px; }
-            .title { font-size: 20px; font-weight: bold; margin-bottom: 8px; }
-            .programm-item { 
-              border: 1px solid #ccc; 
-              margin-bottom: 8px; 
-              padding: 8px; 
-              page-break-inside: avoid;
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-start;
-            }
-            .programm-left {
-              flex: 1;
-              margin-right: 15px;
-            }
-            .programm-center {
-              flex: 1;
-              margin: 0 15px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-            }
-            .buehne-box {
-              background: #f0f8ff;
-              border: 2px solid #4a90e2;
-              border-radius: 8px;
-              padding: 15px;
-              text-align: center;
-              font-size: 14px;
-              font-weight: bold;
-              min-height: 60px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            }
-            .programm-right {
-              width: 200px;
-              background: #f5f5f5;
-              padding: 8px;
-              border-radius: 4px;
-              font-size: 12px;
-            }
-            .nummer { 
-              background: #fbbf24; 
-              color: #000; 
-              width: 25px; 
-              height: 25px; 
-              border-radius: 50%; 
-              display: inline-flex; 
-              align-items: center; 
-              justify-content: center; 
-              font-weight: bold;
-              margin-right: 8px;
-              font-size: 12px;
-            }
-            .name { font-weight: bold; font-size: 16px; margin-bottom: 4px; }
-            .typ { color: #666; font-size: 12px; margin-bottom: 4px; }
-            .dauer { color: #666; font-size: 12px; }
-            .kulissen-title { font-weight: bold; margin-bottom: 6px; font-size: 11px; }
-            .kulissen-item { margin-bottom: 3px; }
-            .footer {
-              position: fixed;
-              bottom: 0;
-              left: 0;
-              right: 0;
-              text-align: center;
-              font-size: 8px;
-              color: #999;
-              border-top: 1px solid #ddd;
-              padding: 5px 10px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              gap: 15px;
-            }
-            .qr svg {
-              width: 48px;
-              height: 48px;
-              filter: none;
-              opacity: 1;
-              flex-shrink: 0;
-              display: block;
-              shape-rendering: crispEdges;
-              image-rendering: pixelated;
-            }
-            @media print {
-              body { margin: 0; }
-              .programm-item { border: 1px solid #000; }
-              .footer { padding: 3px 5px; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="title">${druckDaten.name} ${currentYear}</div>
-          </div>
-          ${druckDaten.programmpunkte.map(pp => `
-            <div class="programm-item">
-              <div class="programm-left">
-                <div>
-                  <span class="nummer">${pp.nummer}</span>
-                  <span class="name">${pp.name}</span>
-                </div>
-                <div class="typ">${pp.typ}</div>
-                <div class="dauer">Dauer: ${pp.dauer ? Math.round(pp.dauer / 60) + ' Minuten' : 'Keine Angabe'}</div>
-              </div>
-              <div class="programm-center">
-                <div class="buehne-box">
-                  🎪 ${pp.buehne || 'Bühne: frei'}
-                </div>
-              </div>
-              <div class="programm-right">
-                <div class="kulissen-item"><span style="color: #4ade80;">→</span> <strong>Einzug:</strong> ${pp.einzugCD ? 'Von CD' : 'Von Kapelle'}</div>
-                <div class="kulissen-item"><span style="color: #f87171;">←</span> <strong>Auszug:</strong> ${pp.auszugCD ? 'Von CD' : 'Von Kapelle'}</div>
-              </div>
-            </div>
-          `).join('')}
-          <div class="footer">
-            <div class="qr">${qrCodeSvg}</div>
-            <div style="text-align: left;">
-              <div>Änderungen vorbehalten, Stand ${printDate} Uhr</div>
-              <div style="margin-top: 2px;">Live-Informationen: ${serverUrl}/programmansicht</div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 100);
-    } catch (error) {
-      console.error('Fehler beim Generieren des QR-Codes:', error);
-    }
-  };
-
-  const printModerationView = async () => {
-    const currentYear = new Date().getFullYear();
-    const serverUrl = window.location.origin;
-    const printDate = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    
-    try {
-      const qrCodeSvg = await QRCode.toString(serverUrl + '/programmansicht', {
-        type: 'svg',
-        errorCorrectionLevel: 'M',
-        margin: 2,
-      });
-      const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Moderation - ${druckDaten.name}</title>
-          <style>
-            @page { size: landscape; }
-            body { font-family: Arial, sans-serif; margin: 15px; }
-            .header { text-align: center; margin-bottom: 20px; }
-            .title { font-size: 20px; font-weight: bold; margin-bottom: 8px; }
-            .programm-item { 
-              border: 1px solid #ccc; 
-              margin-bottom: 8px; 
-              padding: 8px; 
-              page-break-inside: avoid;
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-start;
-            }
-            .programm-left {
-              flex: 1;
-              margin-right: 15px;
-            }
-            .programm-right {
-              width: 250px;
-              background: #f5f5f5;
-              padding: 10px;
-              border-radius: 5px;
-              font-size: 12px;
-            }
-            .nummer { 
-              background: #fbbf24; 
-              color: #000; 
-              width: 25px; 
-              height: 25px; 
-              border-radius: 50%; 
-              display: inline-flex; 
-              align-items: center; 
-              justify-content: center; 
-              font-weight: bold;
-              margin-right: 8px;
-              font-size: 12px;
-            }
-            .name { font-weight: bold; font-size: 16px; margin-bottom: 6px; }
-            .typ { color: #666; font-size: 12px; margin-bottom: 6px; }
-            .dauer { color: #666; font-size: 12px; margin-bottom: 8px; }
-            .moderation-info { 
-              background: #f5f5f5; 
-              padding: 10px; 
-              border-radius: 5px; 
-              margin-top: 8px;
-            }
-            .moderation-title { font-weight: bold; margin-bottom: 6px; font-size: 13px; }
-            .moderation-item { margin-bottom: 4px; font-size: 12px; }
-            .moderation-text {
-              background: #fff3cd;
-              padding: 6px;
-              border-radius: 3px;
-              margin-top: 4px;
-              font-size: 11px;
-              border-left: 3px solid #ffc107;
-            }
-            .right-title { font-weight: bold; margin-bottom: 8px; font-size: 13px; color: #333; }
-            .right-item { margin-bottom: 6px; font-size: 11px; }
-            .right-namensliste { 
-              background: #e8f4fd; 
-              padding: 4px; 
-              border-radius: 3px; 
-              margin-top: 2px;
-              font-size: 10px;
-            }
-            .footer {
-              position: fixed;
-              bottom: 0;
-              left: 0;
-              right: 0;
-              text-align: center;
-              font-size: 8px;
-              color: #666;
-              border-top: 1px solid #ccc;
-              padding: 5px 10px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              gap: 15px;
-            }
-            .qr svg {
-              width: 48px;
-              height: 48px;
-              filter: none;
-              opacity: 1;
-              flex-shrink: 0;
-              display: block;
-              shape-rendering: crispEdges;
-              image-rendering: pixelated;
-            }
-            @media print {
-              body { margin: 0; }
-              .programm-item { border: 1px solid #000; }
-              .footer { padding: 3px 5px; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="title">${druckDaten.name} ${currentYear}</div>
-          </div>
-          ${druckDaten.programmpunkte.map(pp => `
-            <div class="programm-item">
-              <div class="programm-left">
-                <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                  <span class="nummer">${pp.nummer}</span>
-                  <span class="name">${pp.name}</span>
-                  <span style="margin-left: auto; font-size: 12px; color: #666;">
-                    ♪ Einzug: ${pp.einzugCD ? 'CD' : 'Kapelle'} | Auszug: ${pp.auszugCD ? 'CD' : 'Kapelle'}
-                  </span>
-                </div>
-                <div class="typ">${pp.typ}</div>
-                <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                  <span class="dauer">Dauer: ${pp.dauer ? Math.round(pp.dauer / 60) + ' Minuten' : 'Keine Angabe'}</span>
-                </div>
-                <div class="moderation-info">
-                  <div class="moderation-title">🎤 Moderation-Informationen</div>
-                  <div class="moderation-item">
-                    🎤 Anmoderation:
-                    <div class="moderation-text">${pp.anmoderation || 'Noch nicht erstellt'}</div>
-                  </div>
-                  <div class="moderation-item">
-                    🎤 Abmoderation:
-                    <div class="moderation-text">${pp.abmoderation || 'Noch nicht erstellt'}</div>
-                  </div>
-                  <div class="moderation-item">
-                    🎤 Notizen:
-                    <div class="moderation-text">${pp.notizen || 'Keine Notizen'}</div>
-                  </div>
-                </div>
-              </div>
-              <div class="programm-right">
-                <div class="right-title">👥 Personen & Namenslisten</div>
-                ${pp.trainer ? `<div class="right-item">👨‍🏫 Trainer: ${pp.trainer}</div>` : ''}
-                ${pp.betreuer ? `<div class="right-item">👨‍💼 Betreuer: ${pp.betreuer}</div>` : ''}
-                ${pp.namensliste && pp.namensliste.length > 0 ? `
-                  <div class="right-item">
-                    👥 Namensliste:
-                    <div class="right-namensliste">${pp.namensliste.join(', ')}</div>
-                  </div>
-                ` : ''}
-              </div>
-            </div>
-          `).join('')}
-          <div class="footer">
-            <div class="qr">${qrCodeSvg}</div>
-            <div style="text-align: left;">
-              <div>Änderungen vorbehalten, Stand ${printDate} Uhr</div>
-              <div style="margin-top: 2px;">Live-Informationen: ${serverUrl}/programmansicht</div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 100);
-    } catch (error) {
-      console.error('Fehler beim Generieren des QR-Codes:', error);
-    }
-  };
-
-  const printTechnikView = async () => {
-    const currentYear = new Date().getFullYear();
-    const serverUrl = window.location.origin;
-    const printDate = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    
-    try {
-        const qrCodeSvg = await QRCode.toString(serverUrl + '/programmansicht', {
-          type: 'svg',
-          errorCorrectionLevel: 'M',
-          margin: 2,
-        });
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Technik - ${druckDaten.name}</title>
-          <style>
-            @page { size: landscape; }
-            body { font-family: Arial, sans-serif; margin: 15px; }
-            .header { text-align: center; margin-bottom: 20px; }
-            .title { font-size: 20px; font-weight: bold; margin-bottom: 8px; }
-            .programm-item { 
-              border: 1px solid #ccc; 
-              margin-bottom: 8px; 
-              padding: 8px; 
-              page-break-inside: avoid;
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-start;
-            }
-            .programm-left {
-              flex: 1;
-              margin-right: 15px;
-            }
-            .programm-right {
-              width: 280px;
-              background: #f5f5f5;
-              padding: 10px;
-              border-radius: 5px;
-              font-size: 12px;
-            }
-            .nummer { 
-              background: #fbbf24; 
-              color: #000; 
-              width: 25px; 
-              height: 25px; 
-              border-radius: 50%; 
-              display: inline-flex; 
-              align-items: center; 
-              justify-content: center; 
-              font-weight: bold;
-              margin-right: 8px;
-              font-size: 12px;
-            }
-              .right-title { font-weight: bold; margin-bottom: 8px; font-size: 13px; color: #333; }
-              .sticky-note {
-                border-radius: 6px;
-                padding: 10px;
-                margin-bottom: 8px;
-                box-shadow: 0 2px 4px rgba(0,0,0,0.15);
-                border: 1px solid rgba(0,0,0,0.1);
-                word-break: break-word;
-                font-size: 11px;
-                white-space: pre-wrap;
-              }
-              .sticky-note-title {
-                font-weight: bold;
-                margin-bottom: 6px;
-                font-size: 12px;
-              }
-              .sticky-note-empty {
-                padding: 8px;
-                background: #eee;
-                border-radius: 4px;
-                color: #666;
-                text-align: center;
-                font-size: 11px;
-              }
-            .footer {
-              position: fixed;
-              bottom: 0;
-              left: 0;
-              right: 0;
-              text-align: center;
-              font-size: 8px;
-              color: #666;
-              border-top: 1px solid #ccc;
-              padding: 5px 10px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              gap: 15px;
-            }
-              .qr svg {
-                width: 48px;
-                height: 48px;
-                filter: none;
-                opacity: 1;
-                flex-shrink: 0;
-                display: block;
-                shape-rendering: crispEdges;
-                image-rendering: pixelated;
-              }
-            @media print {
-              body { margin: 0; }
-              .programm-item { border: 1px solid #000; }
-              .footer { padding: 3px 5px; }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <div class="title">${druckDaten.name} ${currentYear}</div>
-          </div>
-          ${druckDaten.programmpunkte.map(pp => {
-            const notes = Array.isArray(pp.pinboardNotes) ? pp.pinboardNotes : [];
-            const notesHtml = notes.length > 0
-              ? notes.map((note, idx) => {
-                  const noteTitle = note.title || (note.type === 'audio' && note.audioName) || `Notiz ${idx + 1}`;
-                  
-                  if (note.type === 'audio') {
-                    return `<div class="sticky-note" style="background: ${note.color || '#e0f7fa'}">
-                      <div class="sticky-note-title">🎵 ${noteTitle}</div>
-                      <div class="sticky-note-content" style="color: #666;">Audio-Datei: ${note.audioName || 'Ohne Namen'}</div>
-                    </div>`;
-                  }
-                  
-                  const content = (note.text || 'Leer').replace(/\n/g, '<br>');
-                  const bg = note.color || '#fff3cd';
-                  return `<div class="sticky-note" style="background: ${bg}"><div class="sticky-note-title">${noteTitle}</div><div class="sticky-note-content">${content}</div></div>`;
-                }).join('')
-              : '<div class="sticky-note-empty">Keine Notizen vorhanden</div>';
-            return `
-            <div class="programm-item">
-              <div class="programm-left">
-                <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                  <span class="nummer">${pp.nummer}</span>
-                  <span class="name">${pp.name}</span>
-                  <span style="margin-left: auto; font-size: 12px; color: #666;">
-                    ♪ Einzug: ${pp.einzugCD ? 'CD' : 'Kapelle'} | Auszug: ${pp.auszugCD ? 'CD' : 'Kapelle'}
-                  </span>
-                </div>
-                <div class="typ">${pp.typ}</div>
-                <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                  <span class="dauer">Dauer: ${pp.dauer ? Math.round(pp.dauer / 60) + ' Minuten' : 'Keine Angabe'}</span>
-                </div>
-              </div>
-              <div class="programm-right">
-                <div class="right-title">🗒️ Notizen</div>
-                ${notesHtml}
-              </div>
-            </div>
-          `}).join('')}
-          <div class="footer">
-              <div class="qr">${qrCodeSvg}</div>
-            <div style="text-align: left;">
-              <div>Änderungen vorbehalten, Stand ${printDate} Uhr</div>
-              <div style="margin-top: 2px;">Live-Informationen: ${serverUrl}/programmansicht</div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    setTimeout(() => printWindow.print(), 100);
-    } catch (error) {
-      console.error('Fehler beim Generieren des QR-Codes:', error);
-    }
-  };
-
-  if (loading) {
-    return (
-      <Container>
-        <Title>Drucken</Title>
-        <div style={{ textAlign: 'center', color: '#ccc' }}>Lade Sitzung...</div>
-      </Container>
-    );
-  }
-
-  if (error) {
-    return (
-      <Container>
-        <Title>Drucken</Title>
-        <div style={{ textAlign: 'center', color: '#dc3545' }}>{error}</div>
-      </Container>
-    );
-  }
-
-  if (!sitzung) {
-    return (
-      <Container>
-        <Title>Drucken</Title>
-        <div style={{ textAlign: 'center', color: '#ccc' }}>Keine Sitzung ausgewählt</div>
-      </Container>
-    );
-  }
+  const verkleinert = mass.scale < 0.6;
+  const scale = gross && verkleinert ? 0.9 : mass.scale;
 
   return (
-    <Container>
-      <Title>Drucken</Title>
-      <Subtitle>Wählen Sie eine Druckoption für die Sitzung "{sitzung.name}"</Subtitle>
-      
-      <ButtonGrid>
-        <PrintButton onClick={printProgrammansicht}>
-          <ButtonIcon>📋</ButtonIcon>
-          <ButtonTitle>Programmansicht</ButtonTitle>
-          <ButtonDescription>
-            Druckt das Programm in der Übersichtsansicht ohne zusätzliche Details
-          </ButtonDescription>
-        </PrintButton>
-
-        <PrintButton onClick={printKulissenView}>
-          <ButtonIcon>🎭</ButtonIcon>
-          <ButtonTitle>Kulissen-Ansicht</ButtonTitle>
-          <ButtonDescription>
-            Druckt das Programm mit Einzug/Auszug und Bühneninformationen
-          </ButtonDescription>
-        </PrintButton>
-
-        <PrintButton onClick={printModerationView}>
-          <ButtonIcon>🎤</ButtonIcon>
-          <ButtonTitle>Moderation-Ansicht</ButtonTitle>
-          <ButtonDescription>
-            Druckt das Programm mit allen Moderation-Informationen und Namenslisten
-          </ButtonDescription>
-        </PrintButton>
-
-        <PrintButton onClick={printTechnikView}>
-          <ButtonIcon>🔧</ButtonIcon>
-          <ButtonTitle>Technik-Ansicht</ButtonTitle>
-          <ButtonDescription>
-            Druckt das Programm mit Technik-Infos und den Notizen der Pinwand
-          </ButtonDescription>
-        </PrintButton>
-      </ButtonGrid>
-
-      <InfoBox>
-        <InfoTitle>ℹ️ Druckhinweise</InfoTitle>
-        <InfoText>
-          • Jede Ansicht wird in einem neuen Fenster geöffnet und automatisch zum Drucken vorbereitet<br/>
-          • Die Druckansicht ist für A4-Papier optimiert<br/>
-          • Programmpunkte werden automatisch auf neue Seiten umgebrochen<br/>
-          • Verwenden Sie "Als PDF speichern" für digitale Kopien
-        </InfoText>
-      </InfoBox>
-    </Container>
+    <section aria-label="Vorschau">
+      <PreviewHead>
+        <span>Vorschau</span>
+        {verkleinert && <Button type="button" onClick={() => setGross(!gross)}>{gross ? 'Einpassen' : 'Vergrößern'}</Button>}
+      </PreviewHead>
+      <PreviewFrame ref={frameRef}>
+        <div style={{ height: mass.height * scale, width: mass.width * scale, overflow: 'hidden' }}>
+          <div
+            ref={paperRef}
+            style={{
+              width: quer ? '297mm' : '210mm',
+              padding: '12mm',
+              boxSizing: 'border-box',
+              transform: `scale(${scale})`,
+              transformOrigin: '0 0'
+            }}
+          >
+            {children}
+          </div>
+        </div>
+      </PreviewFrame>
+    </section>
   );
 }
 
-export default DruckenView; 
+// Text für die CSS-Eigenschaft content maskieren
+const cssString = (text) => `"${text.replace(/[\u0000-\u001f]/g, ' ').replace(/["\\]/g, '\\$&')}"`;
+
+function DruckenView() {
+  const { aktiveSitzung, sitzungen } = useContext(SitzungContext);
+  const [params, setParams] = useSearchParams();
+  const [sitzung, setSitzung] = useState(null);
+  const [stand, setStand] = useState('');
+  const [error, setError] = useState('');
+  const [qrSvg, setQrSvg] = useState('');
+
+  const sitzungId = params.get('sitzung') || aktiveSitzung;
+  const blatt = BLAETTER.find((b) => b.id === params.get('blatt')) || BLAETTER[0];
+  const currentIdRef = useRef(sitzungId);
+  currentIdRef.current = sitzungId;
+
+  const setParam = (key, value) => setParams((prev) => {
+    prev.set(key, value);
+    return prev;
+  }, { replace: true });
+
+  const loadSitzung = async () => {
+    if (!sitzungId) return;
+    try {
+      const { data } = await axios.get(`/api/sitzung/${sitzungId}?intern=1`);
+      if (currentIdRef.current !== sitzungId) return;
+      setSitzung(data);
+      setStand(new Date().toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+      setError('');
+    } catch (err) {
+      console.error('Fehler beim Laden der Sitzung:', err);
+      if (currentIdRef.current !== sitzungId) return;
+      setError(err.response?.status === 404 ? 'Diese Sitzung gibt es nicht mehr.' : 'Die Sitzung konnte nicht geladen werden.');
+    }
+  };
+
+  useEffect(() => {
+    setError('');
+    loadSitzung();
+  }, [sitzungId]);
+  useLiveSync(loadSitzung, 30000);
+
+  useEffect(() => {
+    QRCode.toString(`${window.location.origin}/programmansicht`, { type: 'svg', errorCorrectionLevel: 'M', margin: 0 })
+      .then(setQrSvg)
+      .catch((err) => console.error('Fehler beim Generieren des QR-Codes:', err));
+  }, []);
+
+  const geladen = sitzung?.id === sitzungId ? sitzung : null;
+  const name = geladen?.name || '';
+  // Jahreszahl nur ergänzen, wenn sie nicht schon im Namen steht
+  const titel = /\b\d{4}\b/.test(name) ? name : `${name} ${new Date().getFullYear()}`;
+
+  // Gedruckt wird die Seite selbst statt eines neuen Fensters. Pop-up-Blocker auf
+  // Handys stören so nicht. Der Seitentitel wird zum Vorschlag für den PDF-Dateinamen.
+  useEffect(() => {
+    if (!geladen) return undefined;
+    const alterTitel = document.title;
+    document.title = `${titel} - ${blatt.name}`;
+    document.body.classList.add('druckansicht');
+    return () => {
+      document.title = alterTitel;
+      document.body.classList.remove('druckansicht');
+    };
+  }, [geladen, titel, blatt.name]);
+
+  if (!sitzungId) {
+    return (
+      <Page>
+        <PageTitle>Drucken</PageTitle>
+        <Empty>
+          <div>Keine Sitzung ist aktiv. In der Verwaltung eine Sitzung aktivieren oder dort über ⋯ drucken.</div>
+          <Button as={Link} to="/" $variant="primary">Zur Verwaltung</Button>
+        </Empty>
+      </Page>
+    );
+  }
+
+  const auswahl = (sitzungen || []).filter((s) => s?.id);
+  const leer = geladen && (geladen.programmpunkte || []).length === 0;
+  const quer = blatt.format === 'quer';
+  const blattInhalt = geladen && (
+    // Der QR-Code führt immer zur aktiven Sitzung, daher nur dort zeigen.
+    <DruckBlatt blatt={blatt} sitzung={geladen} titel={titel} stand={stand} qrSvg={sitzungId === aktiveSitzung ? qrSvg : ''} />
+  );
+
+  return (
+    <Page>
+      <PageTitle>Drucken</PageTitle>
+      <Layout>
+        <Controls>
+          {auswahl.length > 1 && (
+            <label>
+              <Label as="span">Sitzung</Label>
+              <Select value={sitzungId} onChange={(e) => setParam('sitzung', e.target.value)} style={{ marginTop: 8 }}>
+                {auswahl.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}{s.id === aktiveSitzung ? ' (aktiv)' : ''}</option>
+                ))}
+              </Select>
+            </label>
+          )}
+
+          <Label id="blatt-label">Was soll gedruckt werden?</Label>
+          <Options role="radiogroup" aria-labelledby="blatt-label">
+            {BLAETTER.map((b) => (
+              <Option key={b.id} $active={b.id === blatt.id}>
+                <input type="radio" name="blatt" value={b.id} checked={b.id === blatt.id} onChange={() => setParam('blatt', b.id)} />
+                <OptionName>{b.name}<small>A4 {b.format}</small></OptionName>
+                <OptionText>{b.beschreibung}</OptionText>
+              </Option>
+            ))}
+          </Options>
+
+          <PrintBar>
+            <Button type="button" $variant="primary" disabled={!geladen || leer} onClick={() => window.print()}>
+              Drucken oder als PDF speichern
+            </Button>
+          </PrintBar>
+          <Hint>
+            Für ein PDF im Druckdialog „Als PDF speichern“ wählen, am iPhone und iPad die Vorschau teilen.
+            {quer && ' Falls das Blatt hochkant erscheint, dort „Querformat“ einstellen.'}
+          </Hint>
+        </Controls>
+
+        {error && !geladen ? (
+          <Empty style={{ marginTop: 0 }}>
+            <div>{error}</div>
+            <Button type="button" onClick={loadSitzung}>Erneut versuchen</Button>
+          </Empty>
+        ) : leer ? (
+          <Empty style={{ marginTop: 0 }}>Diese Sitzung hat noch keine Programmpunkte.</Empty>
+        ) : geladen ? (
+          <Vorschau quer={quer}>{blattInhalt}</Vorschau>
+        ) : (
+          <div role="status">Lade Sitzung …</div>
+        )}
+      </Layout>
+
+      {geladen && createPortal(
+        <div className="druck-ausgabe" aria-hidden="true">
+          <style>
+            {`@page { size: A4 ${quer ? 'landscape' : 'portrait'}; margin: 12mm 12mm 14mm;
+              @bottom-center { content: ${cssString(`${titel} · ${blatt.name} · Seite `)} counter(page) " von " counter(pages);
+              font: 8pt Arial, sans-serif; color: #555; } }`}
+          </style>
+          {blattInhalt}
+        </div>,
+        document.body
+      )}
+    </Page>
+  );
+}
+
+export default DruckenView;

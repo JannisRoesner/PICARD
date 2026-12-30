@@ -47,7 +47,7 @@ function HelferPinDialog({ onClose }) {
       <div className="password-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="password-dialog-header">
           <h2>Helfer-PIN</h2>
-          <button className="password-dialog-close" onClick={onClose}>✕</button>
+          <button className="password-dialog-close" type="button" aria-label="Schließen" onClick={onClose}>✕</button>
         </div>
         <form onSubmit={handleSubmit}>
           <p>
