@@ -1,0 +1,155 @@
+/* Druckblatt: dasselbe Markup dient als Vorschau und als Ausdruck. */
+.druckblatt {
+  color: #111;
+  background: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.35;
+}
+
+.druckblatt * {
+  box-sizing: border-box;
+}
+
+.druckblatt-kopf {
+  display: flex;
+  align-items: center;
+  gap: 6mm;
+  padding-bottom: 3mm;
+  border-bottom: 0.8mm solid #111;
+}
+
+.druckblatt-kopf img {
+  flex-shrink: 0;
+  width: auto;
+  height: 16mm;
+}
+
+.druckblatt-titel {
+  flex: 1;
+  min-width: 0;
+}
+
+.druckblatt-kopf h1 {
+  margin: 0 0 1mm;
+  font-size: 19pt;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.druckblatt-kopf p {
+  margin: 0;
+  color: #444;
+  font-size: 9.5pt;
+}
+
+.druckblatt-live {
+  display: flex;
+  align-items: center;
+  gap: 3mm;
+  flex-shrink: 0;
+  color: #444;
+  font-size: 8.5pt;
+  text-align: right;
+}
+
+.druckblatt-live svg {
+  display: block;
+  width: 18mm;
+  height: 18mm;
+}
+
+.druckblatt table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.druckblatt thead {
+  display: table-header-group;
+}
+
+.druckblatt th {
+  padding: 2.5mm 2mm 1.5mm;
+  border-bottom: 0.3mm solid #111;
+  font-size: 8.5pt;
+  text-align: left;
+  color: #444;
+}
+
+.druckblatt td {
+  padding: 2.4mm 2mm;
+  border-bottom: 0.2mm solid #aaa;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.druckblatt tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.druckblatt .nr {
+  width: 12mm;
+  font-size: 13pt;
+  font-weight: bold;
+}
+
+.druckblatt th.nr {
+  font-size: 8.5pt;
+}
+
+.druckblatt-name {
+  font-size: 12pt;
+  font-weight: bold;
+}
+
+.druckblatt-neben {
+  color: #444;
+  font-size: 9pt;
+}
+
+.druckblatt-text {
+  white-space: pre-wrap;
+}
+
+.druckblatt-text + .druckblatt-text,
+.druckblatt-text + .druckblatt-neben,
+.druckblatt-zettel + .druckblatt-zettel {
+  margin-top: 2mm;
+}
+
+.druckblatt-text strong {
+  display: block;
+  color: #444;
+  font-size: 8.5pt;
+}
+
+.druckblatt-zettel {
+  padding: 1.5mm 2.5mm;
+  border: 0.2mm solid #999;
+  border-radius: 1mm;
+  white-space: pre-wrap;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.druck-ausgabe {
+  display: none;
+}
+
+@media print {
+  html:has(body.druckansicht),
+  body.druckansicht {
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  body.druckansicht > *:not(.druck-ausgabe) {
+    display: none !important;
+  }
+
+  body.druckansicht > .druck-ausgabe {
+    display: block;
+  }
+}
