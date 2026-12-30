@@ -13,11 +13,21 @@
 
 .druckblatt-kopf {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8mm;
+  align-items: center;
+  gap: 6mm;
   padding-bottom: 3mm;
   border-bottom: 0.8mm solid #111;
+}
+
+.druckblatt-kopf img {
+  flex-shrink: 0;
+  width: auto;
+  height: 16mm;
+}
+
+.druckblatt-titel {
+  flex: 1;
+  min-width: 0;
 }
 
 .druckblatt-kopf h1 {

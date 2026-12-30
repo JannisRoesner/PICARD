@@ -352,7 +352,7 @@ function DruckenView() {
         <div className="druck-ausgabe" aria-hidden="true">
           <style>
             {`@page { size: A4 ${quer ? 'landscape' : 'portrait'}; margin: 12mm 12mm 14mm;
-              @bottom-center { content: ${cssString(`${titel} · ${blatt.name} · Seite `)} counter(page) " von " counter(pages);
+              @bottom-center { content: ${cssString(`${titel} · Seite `)} counter(page) " von " counter(pages);
               font: 8pt Arial, sans-serif; color: #555; } }`}
           </style>
           {blattInhalt}

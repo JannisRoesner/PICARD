@@ -1,5 +1,4 @@
 import React from 'react';
-import { formatGesamtdauer } from './ui';
 import './DruckBlatt.css';
 
 const formatDauer = (sekunden) => (sekunden
@@ -121,16 +120,14 @@ export function DruckBlatt({ blatt, sitzung, titel, stand, qrSvg }) {
   return (
     <div className="druckblatt">
       <div className="druckblatt-kopf">
-        <div>
+        <img src="/logo.png" alt="" />
+        <div className="druckblatt-titel">
           <h1>{titel}</h1>
-          <p>
-            {blatt.name} · {punkte.length} {punkte.length === 1 ? 'Programmpunkt' : 'Programmpunkte'} · {formatGesamtdauer(punkte)}
-          </p>
           <p>Stand {stand} Uhr, Änderungen vorbehalten</p>
         </div>
         {qrSvg && (
           <div className="druckblatt-live">
-            <div>Aktueller Stand:<br />{window.location.host}/programmansicht</div>
+            <div>Aktueller Stand:<br />{window.location.host}<br />/programmansicht</div>
             <div dangerouslySetInnerHTML={{ __html: qrSvg }} />
           </div>
         )}

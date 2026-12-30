@@ -67,7 +67,7 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 - **Jede Sitzung druckbar**: Auswahl oben, die aktive Sitzung ist voreingestellt
 - **Auch am Smartphone und Tablet**: Gedruckt wird die Seite selbst, ohne neues Fenster. „Als PDF speichern“ läuft über den Druckdialog
 - **Mehrseitig lesbar**: Spaltenköpfe wiederholen sich auf jeder Seite, Seitenzahlen in Chrome und Edge
-- **Kopfzeile**: Stand und QR-Code zur Live-Programmansicht. Die Jahreszahl wird ergänzt, wenn sie im Namen fehlt
+- **Kopfzeile**: Logo, Name der Sitzung, Stand und QR-Code zur Live-Programmansicht. Die Jahreszahl wird ergänzt, wenn sie im Namen fehlt
 - **Passwortgeschützt**: Erfordert Authentifizierung
 
 ### Timer-Funktionen
