@@ -208,7 +208,12 @@ node server.js
 - **Intuitive Navigation**: Klare Struktur und einfache Bedienung
 
 ## 📝 Changelog
-### Version 5.4.0 (Aktuell)
+### Version 5.5.0 (Aktuell)
+- **Verwaltung neu aufgebaut**: Aktive Sitzung oben, Wechsel nur noch über „Aktivieren“ mit Rückfrage, Umbenennen, Sicherung, Notfall-ZIP und Löschen je Sitzung im ⋯-Menü
+- **Drucken neu aufgebaut**: Sitzung und Blatt wählen, Vorschau, ein Druckknopf ohne Pop-up-Fenster, auch am Smartphone und Tablet; neue Blätter mit Vereinslogo
+- **Geführte Angaben für Mitwirkende**: Der Pinnwand-Link fragt Namen, Trainer und Betreuer, Einzug/Auszug, Ton und Licht Schritt für Schritt ab
+
+### Version 5.4.0
 - **Datenschutz und Impressum**: Datenschutzseite unter `/datenschutz` und Impressum-Link; die Angaben zum Betreiber werden unter Verwaltung → Rechtliches eingetragen
 - **Keine Google-Schriften mehr**: Die Schriften liegen auf dem eigenen Server
 

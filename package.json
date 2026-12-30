@@ -1,6 +1,6 @@
 {
   "name": "sitzungsmaster-web",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "description": "Web-basierte Anwendung für digitale Moderationskarten bei Karnevalssitzungen",
   "main": "server.js",
   "type": "module",
