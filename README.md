@@ -60,7 +60,7 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 - **Aktive Sitzung im Mittelpunkt**: Name, Umfang und Dauer, mit direktem Weg zu Programm bearbeiten, Moderation und Drucken
 - **Bewusst wechseln**: Eine andere Sitzung wird über „Aktivieren“ mit Rückfrage aktiv, weil alle Geräte sofort umschalten
 - **Aktionen je Sitzung (⋯)**: Umbenennen, Drucken, Sicherung (ZIP), Notfall-ZIP und Löschen, auch für nicht aktive Sitzungen
-- **Einstellungen**: Helfer-PIN (mit Status), Passwort und Rechtliches
+- **Einstellungen**: Schriftgrößen der Moderationsansicht (Texte, Namensliste, Trainer/Betreuer), Helfer-PIN (mit Status), Passwort und Rechtliches
 
 ### Drucken
 - **Vier Blätter mit Vorschau**: Programm (A4 hoch), Moderation, Technik und Kulissen (A4 quer)
@@ -195,6 +195,8 @@ node server.js
 - `POST /api/sitzung/:id/programmpunkt/:punktId/pinboard-audio` - Audio-Datei zum Pinboard hochladen
 - `GET /api/rechtliches` - Impressum-Link und Angaben der Datenschutzseite abrufen (ohne Login)
 - `PUT /api/rechtliches` - Angaben ändern (nur mitgeschickte Felder)
+- `GET /api/moderation-schrift` - Schriftgrößen der Moderationsansicht abrufen
+- `PUT /api/moderation-schrift` - Schriftgrößen ändern (nur mitgeschickte Felder, 70 bis 250 Prozent)
 - `POST /api/auth/login` - Anmeldung mit Passwort
 - `POST /api/auth/logout` - Abmeldung
 - `GET /api/auth/status` - Authentifizierungsstatus prüfen

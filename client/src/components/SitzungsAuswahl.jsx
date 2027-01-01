@@ -7,6 +7,7 @@ import { useLiveSync } from '../hooks/useLiveSync';
 import PasswordChangeDialog from './PasswordChangeDialog';
 import HelferPinDialog from './HelferPinDialog';
 import RechtlichesDialog from './RechtlichesDialog';
+import SchriftgroesseDialog from './SchriftgroesseDialog';
 import { Button, Dialog, DialogButtons, Menu, Page, PageTitle, Toast, color, formatGesamtdauer } from './ui';
 
 const TitleRow = styled.div`
@@ -485,6 +486,15 @@ function SitzungsAuswahl() {
       <SectionTitle>Einstellungen</SectionTitle>
       <List>
         <li>
+          <SettingButton type="button" onClick={() => openDialog('schrift')}>
+            <RowText>
+              <RowName>Schriftgröße Moderation</RowName>
+              <Meta>Für Moderationstexte, Namensliste, Trainer und Betreuer</Meta>
+            </RowText>
+            <Chevron aria-hidden="true">›</Chevron>
+          </SettingButton>
+        </li>
+        <li>
           <SettingButton type="button" onClick={() => openDialog('pin')}>
             <RowText>
               <RowName>Helfer-PIN</RowName>
@@ -566,6 +576,7 @@ function SitzungsAuswahl() {
         </Dialog>
       )}
 
+      {dialog?.type === 'schrift' && <SchriftgroesseDialog onClose={closeDialog} />}
       {dialog?.type === 'passwort' && <PasswordChangeDialog onClose={closeDialog} />}
       {dialog?.type === 'pin' && <HelferPinDialog onClose={() => { closeDialog(); loadPinStatus(); }} />}
       {dialog?.type === 'rechtliches' && <RechtlichesDialog onClose={closeDialog} />}

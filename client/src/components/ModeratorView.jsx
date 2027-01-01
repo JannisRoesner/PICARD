@@ -3,6 +3,7 @@ import styled from 'styled-components';
 import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
 import { useLiveSync } from '../hooks/useLiveSync';
+import { schriftStyle, useModerationSchrift } from '../hooks/useModerationSchrift';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
@@ -114,7 +115,10 @@ const ProgramPanel = styled(Panel)`
   }
 `;
 
+/* Bei großer Schrift scrollt das ganze Panel, statt Trainer und Betreuer abzuschneiden */
 const InfoPanel = styled(Panel)`
+  overflow-y: auto;
+
   @media (max-width: 1100px) {
     grid-column: 1 / -1;
   }
@@ -226,7 +230,7 @@ const TextArea = styled.textarea`
   border-radius: 6px;
   color: #fff;
   padding: 12px;
-  font-size: 1.1rem;
+  font-size: calc(1.1rem * var(--schrift-texte));
   font-family: 'Calibri', sans-serif;
   resize: none;
   transition: all 0.2s ease;
@@ -335,6 +339,10 @@ const DurationInput = styled.input`
 const NamensListe = styled.div`
   flex: 1;
   overflow-y: auto;
+
+  @media (min-width: 1101px) {
+    min-height: 160px;
+  }
 `;
 
 const NamensItem = styled.div`
@@ -342,7 +350,8 @@ const NamensItem = styled.div`
   margin-bottom: 4px;
   background: #2d2d2d;
   border-radius: 4px;
-  font-size: 1rem;
+  font-size: calc(1rem * var(--schrift-namen));
+  overflow-wrap: anywhere;
 `;
 
 const TrainerBetreuerSection = styled.div`
@@ -357,15 +366,21 @@ const TrainerBetreuerLabel = styled.div`
   color: #fff;
   font-weight: bold;
   margin-bottom: 8px;
-  font-size: 1.1rem;
+  font-size: calc(1.1rem * var(--schrift-trainer));
 `;
 
 const TrainerBetreuerValue = styled.div`
   color: #32cd32;
-  font-size: 1.1rem;
+  font-size: calc(1.1rem * var(--schrift-trainer));
+  overflow-wrap: anywhere;
   padding: 8px 12px;
   background: #2d2d2d;
   border-radius: 4px;
+
+  /* Unten rechts liegen die Zettel-Knöpfe, dort soll kein Name verdeckt sein */
+  ${TrainerBetreuerItem}:last-child & {
+    padding-right: 76px;
+  }
 `;
 
 const NoSitzungMessage = styled.div`
@@ -416,6 +431,7 @@ const ModeratorProgressFill = styled.div`
 `;
 
 function ModeratorView() {
+  const schrift = useModerationSchrift();
   const [sitzung, setSitzung] = useState(null);
   const [selectedProgrammpunkt, setSelectedProgrammpunkt] = useState(null);
   const selectedProgrammpunktRef = useRef(null);
@@ -630,7 +646,7 @@ function ModeratorView() {
   }
 
   return (
-    <Container>
+    <Container style={schriftStyle(schrift)}>
       <ZettelSystem viewType="moderation" onZettelToProgrammpunkt={handleZettelToProgrammpunkt} />
       <StatusBar>
         <StatusItem>
