@@ -768,6 +768,29 @@ app.put('/api/rechtliches', requireAuth, (req, res) => {
   res.json(getRechtliches());
 });
 
+// Schriftgrößen der Moderationsansicht in Prozent, gelten für alle Geräte.
+const MODERATION_SCHRIFT = { min: 70, max: 250, standard: 100, felder: ['texte', 'namen', 'trainer'] };
+const getModerationSchrift = () => Object.fromEntries(
+  MODERATION_SCHRIFT.felder.map(feld => [feld, Number(db.getSetting(`moderationSchrift.${feld}`)) || MODERATION_SCHRIFT.standard])
+);
+
+app.get('/api/moderation-schrift', requireAuth, (req, res) => {
+  res.json(getModerationSchrift());
+});
+
+// Ändert nur mitgeschickte Felder. Erst alles prüfen, dann speichern.
+app.put('/api/moderation-schrift', requireAuth, (req, res) => {
+  const { min, max, felder } = MODERATION_SCHRIFT;
+  const changes = felder.filter(feld => req.body?.[feld] !== undefined).map(feld => [feld, req.body[feld]]);
+  if (changes.some(([, wert]) => !Number.isInteger(wert) || wert < min || wert > max)) {
+    return res.status(400).json({ error: `Schriftgrößen müssen zwischen ${min} und ${max} Prozent liegen.` });
+  }
+  changes.forEach(([feld, wert]) => db.setSetting(`moderationSchrift.${feld}`, String(wert)));
+  const schrift = getModerationSchrift();
+  io.emit('moderationSchriftGeaendert', schrift);
+  res.json(schrift);
+});
+
 app.post('/api/auth/change-password', async (req, res) => {
   if (!req.session.authenticated) {
     return res.status(401).json({ error: 'Nicht angemeldet' });

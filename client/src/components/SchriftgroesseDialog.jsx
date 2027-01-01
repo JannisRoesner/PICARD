@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 import { Button, Dialog, DialogButtons } from './ui';
 import {
-  SCHRIFT_MAX, SCHRIFT_MIN, SCHRIFT_STANDARD, getModerationSchrift, setModerationSchrift
-} from '../utils/moderationSchrift';
+  SCHRIFT_MAX, SCHRIFT_MIN, SCHRIFT_STANDARD, aendereModerationSchrift, schriftStyle, useModerationSchrift
+} from '../hooks/useModerationSchrift';
 
 const SliderLabel = styled.label`
   display: flex;
@@ -14,7 +14,7 @@ const SliderLabel = styled.label`
 const Slider = styled.input`
   display: block;
   width: 100%;
-  height: 44px;
+  height: 40px;
   margin: 0;
   padding: 0;
   border: none;
@@ -34,7 +34,7 @@ const Slider = styled.input`
 
 /* Feste Höhe, damit der Slider beim Ziehen nicht wandert */
 const Vorschau = styled.div`
-  height: 210px;
+  height: 190px;
   margin-top: 8px;
   padding: 12px;
   overflow: auto;
@@ -42,56 +42,75 @@ const Vorschau = styled.div`
   border-radius: 6px;
   background: #2d2d2d;
   color: #fff;
-  font-size: calc(1.1rem * var(--moderation-schrift, 1));
+  font-size: calc(1.1rem * var(--schrift-texte));
   line-height: 1.3;
   overflow-wrap: anywhere;
 `;
 
 const VorschauName = styled.div`
   margin-top: 10px;
-  font-size: calc(1rem * var(--moderation-schrift, 1));
+  font-size: calc(1rem * var(--schrift-namen));
 `;
 
 const VorschauTrainer = styled.div`
   margin-top: 10px;
   color: #32cd32;
+  font-size: calc(1.1rem * var(--schrift-trainer));
 `;
 
-function SchriftgroesseDialog({ onClose }) {
-  const [prozent, setProzent] = useState(getModerationSchrift);
+const Status = styled.div`
+  min-height: 1.45em;
+  margin-top: 8px;
+  color: ${(props) => (props.$error ? '#ff8080' : '#aaa')};
+  font-size: 0.95rem;
+`;
 
-  const aendern = (wert) => {
-    setProzent(wert);
-    setModerationSchrift(wert);
-  };
+const SLIDER = [
+  { key: 'texte', label: 'Moderationstexte und Notizen' },
+  { key: 'namen', label: 'Namensliste' },
+  { key: 'trainer', label: 'Trainer und Betreuer' }
+];
+
+const STATUS_TEXT = {
+  speichert: 'Speichern…',
+  gespeichert: 'Gespeichert',
+  fehler: 'Nicht gespeichert. Bitte die Verbindung prüfen und den Slider noch einmal bewegen.'
+};
+
+function SchriftgroesseDialog({ onClose }) {
+  const werte = useModerationSchrift();
+  const [status, setStatus] = useState('');
+  const istStandard = SLIDER.every(({ key }) => werte[key] === SCHRIFT_STANDARD[key]);
 
   return (
     <Dialog title="Schriftgröße Moderation" onClose={onClose}>
-      <p>
-        Für Moderationstexte, Notizen, Namensliste sowie Trainer und Betreuer.
-        Die Größe gilt nur auf diesem Gerät und wird sofort übernommen.
-      </p>
-      <SliderLabel htmlFor="moderation-schrift">
-        Schriftgröße <span>{prozent} %</span>
-      </SliderLabel>
-      <Slider
-        id="moderation-schrift"
-        data-autofocus
-        type="range"
-        min={SCHRIFT_MIN}
-        max={SCHRIFT_MAX}
-        step={10}
-        value={prozent}
-        aria-valuetext={`${prozent} Prozent`}
-        onChange={(e) => aendern(Number(e.target.value))}
-      />
-      <Vorschau role="group" aria-label="Vorschau">
-        Liebe Närrinnen und Narren, herzlich willkommen!
+      <p>Gilt für die Moderationsansicht auf allen Geräten und wird sofort übernommen.</p>
+      {SLIDER.map(({ key, label }, index) => (
+        <div key={key}>
+          <SliderLabel htmlFor={`schrift-${key}`}>
+            {label} <span>{werte[key]} %</span>
+          </SliderLabel>
+          <Slider
+            id={`schrift-${key}`}
+            data-autofocus={index === 0 ? true : undefined}
+            type="range"
+            min={SCHRIFT_MIN}
+            max={SCHRIFT_MAX}
+            step={10}
+            value={werte[key]}
+            aria-valuetext={`${werte[key]} Prozent`}
+            onChange={(e) => aendereModerationSchrift({ [key]: Number(e.target.value) }, setStatus)}
+          />
+        </div>
+      ))}
+      <Vorschau role="group" aria-label="Vorschau" style={schriftStyle(werte)}>
+        Liebe Närrinnen und Narren!
         <VorschauName>Erika Mustermann</VorschauName>
         <VorschauTrainer>Trainer: Max Mustermann</VorschauTrainer>
       </Vorschau>
-      <DialogButtons>
-        <Button type="button" onClick={() => aendern(SCHRIFT_STANDARD)} disabled={prozent === SCHRIFT_STANDARD}>
+      <Status role="status" $error={status === 'fehler'}>{STATUS_TEXT[status]}</Status>
+      <DialogButtons style={{ marginTop: 8 }}>
+        <Button type="button" onClick={() => aendereModerationSchrift(SCHRIFT_STANDARD, setStatus)} disabled={istStandard}>
           Zurücksetzen
         </Button>
         <Button type="button" $variant="primary" onClick={onClose}>Fertig</Button>

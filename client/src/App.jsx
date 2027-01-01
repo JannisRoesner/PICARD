@@ -26,7 +26,6 @@ import ProtectedRoute from './components/ProtectedRoute';
 import HelferRoute from './components/HelferRoute';
 import { keepSocketAlive } from './utils/keepSocketAlive';
 import './utils/httpRetry';
-import './utils/moderationSchrift';
 
 const AppContainer = styled.div`
   min-height: 100vh;

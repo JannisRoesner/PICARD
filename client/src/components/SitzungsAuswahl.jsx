@@ -489,7 +489,7 @@ function SitzungsAuswahl() {
           <SettingButton type="button" onClick={() => openDialog('schrift')}>
             <RowText>
               <RowName>Schriftgröße Moderation</RowName>
-              <Meta>Für Moderationstexte, Namensliste, Trainer und Betreuer auf diesem Gerät</Meta>
+              <Meta>Für Moderationstexte, Namensliste, Trainer und Betreuer</Meta>
             </RowText>
             <Chevron aria-hidden="true">›</Chevron>
           </SettingButton>

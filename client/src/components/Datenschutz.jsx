@@ -95,7 +95,7 @@ export default function Datenschutz() {
       <ul>
         <li><strong>connect.sid</strong>: hält dich nach dem Login mit Passwort angemeldet, bis 30 Tage nach der letzten Nutzung oder bis zum Abmelden</li>
         <li><strong>picard_helfer</strong>: merkt sich, dass auf diesem Gerät die Helfer-PIN eingegeben wurde, höchstens 400 Tage nach dem letzten Besuch</li>
-        <li><strong>Lokaler Speicher</strong>: merkt sich auf Pinnwänden für Mitwirkende, dass du die Anleitung schon gesehen hast, und nach dem Ändern in den Einstellungen die Schriftgröße der Moderationsansicht</li>
+        <li><strong>Lokaler Speicher</strong>: merkt sich auf Pinnwänden für Mitwirkende, dass du die Anleitung schon gesehen hast</li>
         <li><strong>Offline-Speicher</strong>: hält in der Technik-Ansicht die Audio-Dateien der Sitzung bereit, damit die Musik auch ohne Internet läuft</li>
       </ul>
       <p>

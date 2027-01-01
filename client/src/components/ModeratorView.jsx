@@ -3,6 +3,7 @@ import styled from 'styled-components';
 import axios from 'axios';
 import { SocketContext } from '../context/SocketContext';
 import { useLiveSync } from '../hooks/useLiveSync';
+import { schriftStyle, useModerationSchrift } from '../hooks/useModerationSchrift';
 import { SitzungContext } from '../context/SitzungContext';
 import { useTimer } from '../context/TimerContext';
 import ZettelSystem from './ZettelSystem';
@@ -229,7 +230,7 @@ const TextArea = styled.textarea`
   border-radius: 6px;
   color: #fff;
   padding: 12px;
-  font-size: calc(1.1rem * var(--moderation-schrift, 1));
+  font-size: calc(1.1rem * var(--schrift-texte));
   font-family: 'Calibri', sans-serif;
   resize: none;
   transition: all 0.2s ease;
@@ -349,7 +350,7 @@ const NamensItem = styled.div`
   margin-bottom: 4px;
   background: #2d2d2d;
   border-radius: 4px;
-  font-size: calc(1rem * var(--moderation-schrift, 1));
+  font-size: calc(1rem * var(--schrift-namen));
   overflow-wrap: anywhere;
 `;
 
@@ -365,12 +366,12 @@ const TrainerBetreuerLabel = styled.div`
   color: #fff;
   font-weight: bold;
   margin-bottom: 8px;
-  font-size: calc(1.1rem * var(--moderation-schrift, 1));
+  font-size: calc(1.1rem * var(--schrift-trainer));
 `;
 
 const TrainerBetreuerValue = styled.div`
   color: #32cd32;
-  font-size: calc(1.1rem * var(--moderation-schrift, 1));
+  font-size: calc(1.1rem * var(--schrift-trainer));
   overflow-wrap: anywhere;
   padding: 8px 12px;
   background: #2d2d2d;
@@ -430,6 +431,7 @@ const ModeratorProgressFill = styled.div`
 `;
 
 function ModeratorView() {
+  const schrift = useModerationSchrift();
   const [sitzung, setSitzung] = useState(null);
   const [selectedProgrammpunkt, setSelectedProgrammpunkt] = useState(null);
   const selectedProgrammpunktRef = useRef(null);
@@ -644,7 +646,7 @@ function ModeratorView() {
   }
 
   return (
-    <Container>
+    <Container style={schriftStyle(schrift)}>
       <ZettelSystem viewType="moderation" onZettelToProgrammpunkt={handleZettelToProgrammpunkt} />
       <StatusBar>
         <StatusItem>
