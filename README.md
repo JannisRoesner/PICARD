@@ -60,7 +60,7 @@ Eine moderne Webanwendung für die professionelle Durchführung von Karnevalssit
 - **Aktive Sitzung im Mittelpunkt**: Name, Umfang und Dauer, mit direktem Weg zu Programm bearbeiten, Moderation und Drucken
 - **Bewusst wechseln**: Eine andere Sitzung wird über „Aktivieren“ mit Rückfrage aktiv, weil alle Geräte sofort umschalten
 - **Aktionen je Sitzung (⋯)**: Umbenennen, Drucken, Sicherung (ZIP), Notfall-ZIP und Löschen, auch für nicht aktive Sitzungen
-- **Einstellungen**: Helfer-PIN (mit Status), Passwort und Rechtliches
+- **Einstellungen**: Schriftgröße der Moderationsansicht (je Gerät), Helfer-PIN (mit Status), Passwort und Rechtliches
 
 ### Drucken
 - **Vier Blätter mit Vorschau**: Programm (A4 hoch), Moderation, Technik und Kulissen (A4 quer)
